@@ -1,0 +1,38 @@
+# Verification record
+
+Date: December 20, 2026. Existing Node 24.22.3; no dependencies or software installed. Preview remains loopback-only at http://127.0.0.1:4173/.
+
+## Automated checks
+
+`node --test` passes six tests (the account test contains many assertions):
+
+1. Isolated account/backend integration: every static module and SVG loads, registration/login/logout, saved progress and lesson completion, salted password/hash and hashed-token storage, cross-origin rejection, invalid-progress rejection, unauthenticated dashboard 401, ordinary-user dashboard 403, provisioned-owner dashboard success, refusal to promote an existing public account, actual registration counts, guest session cookie/de-duplicated heartbeat, and rate limiting (429 plus Retry-After).
+2. All 372 questions have distinct IDs/prompts, four distinct choices, valid keys and explanations; extended reading questions have paragraph-length context.
+3. 224 numerical variants match independent formula evaluators.
+4. Foundation and authored passage/diagram keys match manually reviewed editorial fixtures. This guards regression, not semantic correctness by itself.
+5. Subject counts match 157 math, 92 reading, 123 mechanical, sufficient for the fixed-form mock.
+
+Tests use disposable databases under the OS temp directory. Test-only credentials are synthetic. No real owner was provisioned. `smoke.mjs` now checks static responses only and creates no users; the earlier smoke script did create a synthetic preview account in ignored local data.
+
+6. Production refuses a non-HTTPS APP_ORIGIN; production authentication cookies have Secure and responses include HSTS. Cross-origin production requests are rejected. The 500-entry progress retention limit is also exercised.
+
+## Browser checks actually performed
+
+- Fresh local page loads and renders all 372 questions' bank modules; gear artwork loads with nonzero natural width. Fixed the earlier missing module route and invalid SVG encoding failures.
+- Reviewed dashboard and exam setup at desktop width 1440. Reviewed dashboard and assisted-practice screen at mobile widths 390 and 320. Mobile question text, controls and feedback stack without page-width overflow. Shortened mobile navigation labels were rechecked at 320px, retaining full accessible names and fitting without horizontal navigation overflow.
+- Completed **all 87 exam items** through the visible UI: 30 math, section transition, 27 reading, section transition, 30 mechanical, then results. Section clocks started at 25/25/15 minutes. Ordinary submissions consistently showed locked-answer text without worked feedback. One explicit assisted solution was used in the mechanical section. Results showed 87 expandable review items, 1 assisted, 0 unanswered; per-subject counts reconciled. Opened the first result to verify the selected answer, correct answer and worked solution.
+- Mobile mechanical subject/topic filtering and a five-question session start worked. Revealing a solution disabled choices, displayed the calculation and marked the result assisted/excluded from accuracy. Retry save was hidden for that successful/guest state.
+- Keyboard Tab moved from Home to Study with a visible solid focus outline. Native controls and dialog controls are keyboard-addressable.
+- User independently reported that sign-out/sign-in, saved progress, lesson completion after reload, guide navigation, assisted solutions, missed review, tab resume, flashcard reveal/next, deferred exam feedback, finish-early results and review passed in their browser.
+
+## Scope and limitations of verification
+
+- The full 65-minute wall-clock expiration sequence was **not** waited out end to end. The browser test completed items quickly. Timeout, browser-background throttling and unusual clock/storage conditions still need dedicated testing.
+- Guest refresh/de-duplication is integration-tested by repeating `/api/me` with its ephemeral session cookie. The client calls that endpoint every 60 seconds for guests and signed-in accounts. A five-minute real-time expiry soak test has not been performed.
+- The real owner path is API-tested in an isolated database, not exercised with a real owner login in the shared preview. Authentication browser persistence was also independently checked by the user.
+- No load test, external penetration test, full assistive-technology audit, actual mobile-device test, public TLS/proxy deployment test or screen-reader test was performed.
+- Reduced-motion rules are present, and the dimensional SVG is static with no continuous animation. OS-level reduced-motion toggling was not performed.
+- Contrast was visually reviewed; a complete automated WCAG audit was not run. Small decorative text and disabled answers should receive further accessibility review.
+- The question bank is original and formula/key-checked, but repeated families, limited difficulty calibration and modest diagram variety remain content limitations. No official exam scoring equivalence is asserted.
+
+See README.md for setup, data locations, operator-only owner provisioning, production risks, privacy and source provenance.
