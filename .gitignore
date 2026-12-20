@@ -1,3 +1,9 @@
 .data/
 .env
 *.log
+
+Study dashboard*.png
+*.sqlite*
+
+Practice*.png
+Final exam*.png

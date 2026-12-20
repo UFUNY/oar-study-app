@@ -1,0 +1,13 @@
+import {randomBytes,scryptSync} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {mkdir} from 'node:fs/promises';
+await mkdir('.data',{recursive:true});
+if(!process.env.OWNER_EMAIL||!process.env.OWNER_PASSWORD||process.env.OWNER_PASSWORD.length<12)throw Error('Set OWNER_EMAIL and OWNER_PASSWORD (at least 12 characters) for this command only.');
+const db=new DatabaseSync('.data/app.sqlite');
+db.exec("CREATE TABLE IF NOT EXISTS owners(user TEXT PRIMARY KEY)");
+const email=process.env.OWNER_EMAIL.toLowerCase().trim();
+if(db.prepare('SELECT id FROM users WHERE email=?').get(email))throw Error('Refusing to promote an existing public account. Use a fresh operator-owned email.');
+const id=randomBytes(16).toString('hex'),salt=randomBytes(16).toString('hex');
+db.exec('BEGIN IMMEDIATE');
+try{db.prepare('INSERT INTO users(id,email,username,salt,hash) VALUES(?,?,?,?,?)').run(id,email,process.env.OWNER_USERNAME||'owner',salt,scryptSync(process.env.OWNER_PASSWORD,salt,64).toString('hex'));
+db.prepare('INSERT INTO owners VALUES(?)').run(id);db.exec('COMMIT');}catch(e){db.exec('ROLLBACK');throw e;}console.log('Owner provisioned. Clear OWNER_PASSWORD from your shell.');
