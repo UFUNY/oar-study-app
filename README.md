@@ -1,4 +1,4 @@
-# OAR / Fieldwork
+# OAR Study
 
 A free, independent study website for the Officer Aptitude Rating (OAR). It runs locally with a real Node HTTP server, SQLite accounts, saved practice results, lessons, flashcards, and a sectioned practice exam. No paid API, hosted identity provider, external font, analytics service, package download, or build step is required.
 
@@ -42,7 +42,7 @@ If Node is not on your own terminal's PATH, use the absolute path to an existing
 
 | Area | Implemented behavior |
 | --- | --- |
-| Dashboard | Actual lesson-completion totals, recent answers, subject links, dimensional gear illustration |
+| Dashboard | OAR explanation, all three official subject areas, lesson-completion totals, recent answers and direct study links |
 | Study library | 20 lessons: 7 math, 5 reading/reasoning, 8 mechanical; each includes a teaching sequence, three worked examples, a common-mistake note, and subject practice |
 | Practice | Subject and topic filters, 5/10/20/30-question sessions, untimed or study sprints, untried questions, missed/assisted review |
 | Solutions | A worked explanation for every item; an explicit stuck/solution button records an assisted answer, excluded from unassisted accuracy |
@@ -198,7 +198,7 @@ Recheck official sources before each public release; change the source date only
 
 ## Design and accessibility
 
-The final direction follows the user-provided Figma concepts: warm white surfaces, graphite mechanical hero, editorial typography, fine dividers and restrained burnt-orange actions, evolving the earlier Navy-blue palette into a quieter maritime/engineering study workspace. The gear SVG and four question diagrams are original. Reference PNGs are not runtime assets and are ignored by Git.
+The site is branded OAR Study and leads with the Navy Officer Aptitude Rating, not a separate lifestyle or engineering brand. The homepage explains the OAR and presents math skills, reading comprehension and mechanical comprehension equally, with direct subject links. Warm-white surfaces, a dark navy/slate overview, editorial typography, clear navigation states, and restrained orange actions support the study content. The earlier decorative gear feature has been removed from the homepage. Gear ratios remain a topic inside mechanical comprehension; teaching diagrams remain within their relevant exercises. The original legacy SVG remains in source but is not used on the homepage. Reference PNGs are not runtime assets and are ignored by Git.
 
 Public design references were [Taste Skill](https://github.com/Leonxlnx/taste-skill), [Emil Kowalski's UI guidance](https://github.com/emilkowalski/skills), [Apple](https://www.apple.com/) and [NVIDIA](https://www.nvidia.com/). Their guidance was read as inspiration; nothing was installed or executed, and their branding/assets/layouts were not copied. Dimensionality is lightweight static SVG rather than WebGL or animation, so there is no motion dependency or rendering library.
 

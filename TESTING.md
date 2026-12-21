@@ -36,3 +36,11 @@ Tests use disposable databases under the OS temp directory. Test-only credential
 - The question bank is original and formula/key-checked, but repeated families, limited difficulty calibration and modest diagram variety remain content limitations. No official exam scoring equivalence is asserted.
 
 See README.md for setup, data locations, operator-only owner provisioning, production risks, privacy and source provenance.
+
+## OAR-focused visual refinement
+
+- Renamed the visible product and browser title to OAR Study. Removed the Fieldwork branding and gear-specific homepage feature after user feedback.
+- Homepage now explains the OAR, cites Navy Medicine, and links separately to math, reading and mechanical study guides. Gear ratios are retained only as relevant mechanical curriculum, not the app's identity.
+- Added an actual lesson-completion meter and refined navigation states, typography, lesson rows, practice setup, answer buttons, scratchpad, exam schedule and flashcard surfaces. The meter is self-reported lesson completion, not a readiness prediction.
+- Rechecked the rendered dashboard and practice-question layout in Chrome, including 390px and 320px device emulation. Read the visible DevTools console (no messages at the time inspected). Restored normal desktop view afterward.
+- Re-ran the six automated tests and JavaScript syntax checks. Account, question-bank and exam behavior were not intentionally changed. No installation, hosted credential changes or push performed for this refinement.
