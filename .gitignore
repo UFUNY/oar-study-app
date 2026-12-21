@@ -7,3 +7,7 @@ Study dashboard*.png
 
 Practice*.png
 Final exam*.png
+
+dist/
+.site-work/
+.site-artifacts/

@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "build": "node hosting/build.mjs"
   },
   "engines": {
     "node": ">=24"

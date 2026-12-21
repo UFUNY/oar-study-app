@@ -1,39 +1,37 @@
 import http from 'node:http';
-import {randomBytes,scryptSync,timingSafeEqual,createHash} from 'node:crypto';
-import {mkdir,readFile} from 'node:fs/promises';
-import {DatabaseSync} from 'node:sqlite';
-await mkdir('.data',{recursive:true});
-const db=new DatabaseSync('.data/app.sqlite'); db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,username TEXT UNIQUE,salt TEXT,hash TEXT,progress TEXT DEFAULT \'[]\'); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user TEXT,expires INTEGER,seen INTEGER);');
-db.exec('CREATE TABLE IF NOT EXISTS owners(user TEXT PRIMARY KEY)');
-const isOwner=user=>Boolean(user&&db.prepare('SELECT user FROM owners WHERE user=?').get(user.id));
-if(!db.prepare('PRAGMA table_info(users)').all().some(c=>c.name==='completed')) db.exec("ALTER TABLE users ADD COLUMN completed TEXT DEFAULT '[]'");
-const production=process.env.NODE_ENV==='production', port=Number(process.env.PORT||3000);
-if(production&&(!process.env.APP_ORIGIN||!process.env.APP_ORIGIN.startsWith('https://')))throw Error('Production requires APP_ORIGIN with HTTPS; put a TLS reverse proxy in front of this loopback server.');
-const digest=t=>createHash('sha256').update(t).digest('hex');
-const guests=new Map();
-const limits=new Map();
-setInterval(()=>{for(const [key,seen] of guests)if(seen<Date.now()-300000)guests.delete(key);for(const [key,bucket] of limits)if(bucket.until<Date.now())limits.delete(key);db.prepare('DELETE FROM sessions WHERE expires<?').run(Date.now());},60000).unref();
-const server=http.createServer(async(req,res)=>{res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");res.setHeader('Cache-Control','no-store');
-const send=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
-try{const url=new URL(req.url,'http://localhost');
-if(!production&&!['localhost','127.0.0.1','[::1]'].includes(new URL('http://'+req.headers.host).hostname))return send(403,{error:'Invalid host'});
-if(production){res.setHeader('Strict-Transport-Security','max-age=31536000');if(req.headers.origin&&req.headers.origin!==process.env.APP_ORIGIN)return send(403,{error:'Origin rejected'});}
-if(!url.pathname.startsWith('/api/')){const file={'/':'index.html','/app.js':'app.js','/style.css':'style.css','/curriculum.js':'curriculum.js','/questions.js':'questions.js','/extended.js':'extended.js','/teaching.js':'teaching.js','/bank.js':'bank.js','/gears.svg':'gears.svg'}[url.pathname];if(!file)return send(404,{error:'Not found'});res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':file.endsWith('.svg')?'image/svg+xml':'text/html');return res.end(await readFile(new URL('./public/'+file,import.meta.url)));}
-if(req.method==='POST' && (req.headers['sec-fetch-site']==='cross-site'||(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host)))return send(403,{error:'Origin rejected'});
-const guestToken=(req.headers.cookie||'').match(/(?:^|; )guest=([^;]+)/)?.[1];
-const token=(req.headers.cookie||'').match(/(?:^|; )session=([^;]+)/)?.[1];const session=token&&db.prepare('SELECT * FROM sessions WHERE token=? AND expires>?').get(digest(token),Date.now());const user=session&&db.prepare('SELECT * FROM users WHERE id=?').get(session.user);if(session)db.prepare('UPDATE sessions SET seen=? WHERE token=?').run(Date.now(),session.token);
-let body={};if(req.method==='POST'){let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>256000)return send(413,{error:'Request too large'});}try{body=JSON.parse(raw||'{}');if(!body||typeof body!=='object'||Array.isArray(body))throw Error('Invalid body');}catch{return send(400,{error:'Invalid JSON'});}}
-if(['/api/register','/api/login'].includes(url.pathname)){const key=req.socket.remoteAddress;const now=Date.now();let bucket=limits.get(key);if(!bucket||bucket.until<now){bucket={count:0,until:now+900000};if(limits.size>10000)return send(429,{error:'Try again later'});limits.set(key,bucket);}if(++bucket.count>30){res.setHeader('Retry-After','900');return send(429,{error:'Too many attempts. Try again in 15 minutes.'});}if(req.method!=='POST')return send(405,{error:'POST required'});
-const email=String(body.email||'').trim().toLowerCase(), password=String(body.password||'');if(password.length>128)return send(400,{error:'Password is too long'});let account;
-if(url.pathname.endsWith('register')){const username=String(body.username||'').trim();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.length>254||! /^[a-zA-Z0-9_]{3,24}$/.test(username)||password.length<12||password.length>128)return send(400,{error:'Use a valid email, a 3–24 character username (letters, numbers, underscores), and a 12–128 character password.'});const salt=randomBytes(16).toString('hex');try{db.prepare('INSERT INTO users(id,email,username,salt,hash) VALUES(?,?,?,?,?)').run(randomBytes(16).toString('hex'),email,username,salt,scryptSync(password,salt,64).toString('hex'));}catch{return send(409,{error:'Email or username unavailable'});}account=db.prepare('SELECT * FROM users WHERE email=?').get(email);
-}else{account=db.prepare('SELECT * FROM users WHERE email=?').get(email);const hash=scryptSync(password.slice(0,128),account?.salt||'dummy-salt',64);if(!account||!timingSafeEqual(hash,Buffer.from(account.hash,'hex')))return send(401,{error:'Invalid email or password'});}
-if(guestToken)guests.delete(digest(guestToken));
-const value=randomBytes(32).toString('hex');db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(digest(value),account.id,Date.now()+604800000,Date.now());res.setHeader('Set-Cookie',`session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${production?'; Secure':''}`);return send(200,{username:account.username});}
-if(url.pathname==='/api/me'&&!user){const value=guestToken&&/^[a-f0-9]{32}$/.test(guestToken)?guestToken:randomBytes(16).toString('hex');if(guests.size<10000)guests.set(digest(value),Date.now());res.setHeader('Set-Cookie',`guest=${value}; HttpOnly; SameSite=Strict; Path=/${production?'; Secure':''}`);}
-if(url.pathname==='/api/me')return send(200,user?{username:user.username,progress:JSON.parse(user.progress),completed:JSON.parse(user.completed),owner:isOwner(user)}:null);
-if(!user)return send(401,{error:'Sign in first'});
-if(url.pathname==='/api/logout'&&req.method==='POST'){db.prepare('DELETE FROM sessions WHERE token=?').run(session.token);res.setHeader('Set-Cookie','session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(200,{ok:true});}
-if(url.pathname==='/api/progress'&&req.method==='POST'){if(!Array.isArray(body.progress)||body.progress.length>500||body.progress.some(x=>!x||typeof x.id!=='string'||x.id.length>100||typeof x.correct!=='boolean'||!Number.isFinite(x.at)))return send(400,{error:'Invalid progress'});const completed=body.completed??JSON.parse(user.completed);if(!Array.isArray(completed)||completed.length>100||completed.some(x=>typeof x!=='string'||x.length>200))return send(400,{error:'Invalid lesson completion'});db.prepare('UPDATE users SET progress=?,completed=? WHERE id=?').run(JSON.stringify(body.progress),JSON.stringify(completed),user.id);return send(200,{ok:true});}
-if(url.pathname==='/api/dashboard'){if(!isOwner(user))return send(403,{error:'Owner access required'});return send(200,{guests:[...guests.values()].filter(seen=>seen>Date.now()-300000).length,registered:db.prepare('SELECT count(*) n FROM users').get().n,active:db.prepare('SELECT count(DISTINCT user) n FROM sessions WHERE seen>? AND expires>?').get(Date.now()-300000,Date.now()).n});}send(404,{error:'Not found'});
-}catch(e){console.error(e.message);send(500,{error:'Server error'});}});
-server.listen(port,'127.0.0.1',()=>console.log(`OAR Study: http://localhost:${port}`));
+import {Readable} from 'node:stream';
+import {readFile} from 'node:fs/promises';
+import {createApi} from './backend/api.mjs';
+import {openDatabase} from './backend/node-db.mjs';
+import {questions} from './public/questions.js';
+const production=process.env.NODE_ENV==='production';
+let origin=null;
+if(production){try{const value=new URL(process.env.APP_ORIGIN);if(value.protocol!=='https:'||value.origin!==process.env.APP_ORIGIN)throw Error();origin=value.origin;}catch{throw Error('Production requires APP_ORIGIN with HTTPS and no path or trailing slash.');}}
+const port=Number(process.env.PORT||3000),host=process.env.HOST||'127.0.0.1';
+if(!['127.0.0.1','0.0.0.0'].includes(host))throw Error('HOST must be 127.0.0.1 or explicitly 0.0.0.0 for a hosted container.');
+const questionSubjects=new Map(questions.map(q=>[q.id,q.s]));
+const db=await openDatabase(process.env.DATA_DIR||'.data',questionSubjects);
+const api=createApi({db,secure:production,origin,questionSubjects,allowLocalHost:!production});
+const files={'/':'index.html','/app':'index.html','/app.js':'app.js','/style.css':'style.css','/theme.js':'theme.js','/curriculum.js':'curriculum.js','/questions.js':'questions.js','/extended.js':'extended.js','/teaching.js':'teaching.js','/bank.js':'bank.js','/gears.svg':'gears.svg'};
+const types={js:'text/javascript; charset=utf-8',html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml'};
+const headers={'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",'Cache-Control':'no-store','Referrer-Policy':'same-origin'};
+const server=http.createServer({maxHeaderSize:16384,requestTimeout:30000},async(req,res)=>{
+  try{
+    const url=new URL(req.url,'http://'+req.headers.host);
+    if(!production&&!['localhost','127.0.0.1','[::1]'].includes(url.hostname)){res.writeHead(403,headers);return res.end('Invalid host');}
+    if(url.pathname.startsWith('/api/')){
+      const requestHeaders=new Headers();for(const [key,value]of Object.entries(req.headers))if(value!==undefined)requestHeaders.set(key,Array.isArray(value)?value.join(', '):value);
+      const request=new Request(url,{method:req.method,headers:requestHeaders,...(['GET','HEAD'].includes(req.method)?{}:{body:Readable.toWeb(req),duplex:'half'})});
+      const response=await api(request,{ip:req.socket.remoteAddress});
+      res.statusCode=response.status;for(const [key,value]of response.headers)if(key!=='set-cookie')res.setHeader(key,value);
+      const cookies=response.headers.getSetCookie();if(cookies.length)res.setHeader('Set-Cookie',cookies);
+      return res.end(Buffer.from(await response.arrayBuffer()));
+    }
+    if(!['GET','HEAD'].includes(req.method)){res.writeHead(405,headers);return res.end('Method not allowed');}
+    const file=files[url.pathname];if(!file){res.writeHead(404,headers);return res.end('Not found');}
+    const body=await readFile(new URL('./public/'+file,import.meta.url));
+    res.writeHead(200,{...headers,'Content-Type':types[file.split('.').at(-1)]});res.end(req.method==='HEAD'?undefined:body);
+  }catch(error){console.error('HTTP failure:',error.name);if(!res.headersSent)res.writeHead(500,headers);res.end('Server error');}
+});
+setInterval(()=>{db.run('DELETE FROM sessions WHERE expires<?',Date.now()).catch(()=>{});db.run('DELETE FROM auth_limits WHERE expires<?',Date.now()).catch(()=>{});},60000).unref();
+server.listen(port,host,()=>console.log(`OAR Study: http://${host}:${port}`));

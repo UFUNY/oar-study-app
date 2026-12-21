@@ -16,3 +16,25 @@ questions.push(...extended);
 questions.push(...expanded);
 
 questions.push(...supplemental);
+
+// Subject performance uses the same recent-answer window retained by the server.
+// It is learning feedback, not an official or predicted OAR score.
+export function summarizePractice(records, bank = questions) {
+  const index = new Map(bank.map(question => [question.id, question.s]));
+  const subjects = [0,1,2].map(subject => ({subject,attempts:0,unassisted:0,assisted:0,correct:0,accuracy:null}));
+  for (const record of records.slice(-500)) {
+    if (!record || typeof record.correct !== 'boolean') continue;
+    const subject = index.get(record.id);
+    if (!Number.isInteger(subject) || subject < 0 || subject > 2) continue;
+    const row = subjects[subject];
+    row.attempts++;
+    if (record.assisted === true) row.assisted++;
+    else {
+      row.unassisted++;
+      if (record.correct) row.correct++;
+    }
+  }
+  for (const row of subjects) if (row.unassisted) row.accuracy = Math.round(row.correct/row.unassisted*100);
+  const total = subjects.reduce((sum,row) => ({attempts:sum.attempts+row.attempts,unassisted:sum.unassisted+row.unassisted,assisted:sum.assisted+row.assisted,correct:sum.correct+row.correct}),{attempts:0,unassisted:0,assisted:0,correct:0});
+  return {...total,accuracy:total.unassisted?Math.round(total.correct/total.unassisted*100):null,subjects};
+}
