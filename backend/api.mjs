@@ -20,10 +20,26 @@ const cleanAttempt=(record)=>{
   if(typeof record.eventId==='string'&&/^[a-zA-Z0-9-]{16,100}$/.test(record.eventId))value.eventId=record.eventId;
   return value;
 };
-export function createApi({db,secure=false,origin=null,questionSubjects=new Map(),allowLocalHost=true}){
+export function createApi({db,secure=false,origin=null,questionSubjects=new Map(),allowLocalHost=true,mailer=null,ownerBootstrap=null}){
   const guests=new Map();
   const cookie=(name,value,maxAge)=>`${name}=${value}; HttpOnly; SameSite=Strict; Path=/${maxAge===undefined?'':`; Max-Age=${maxAge}`}${secure?'; Secure':''}`;
   const isOwner=async user=>Boolean(user&&await db.get('SELECT user FROM owners WHERE user=?',user.id));
+  const changed=result=>Number(result?.changes??result?.meta?.changes??0);
+  const limited=async(keys,maximum,period=900000)=>{
+    const window=Math.floor(Date.now()/period);
+    for(const key of keys){
+      const bucket=key+':'+window;
+      await db.run('INSERT INTO auth_limits(bucket,attempts,expires) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1',bucket,(window+1)*period);
+      if((await db.get('SELECT attempts FROM auth_limits WHERE bucket=?',bucket)).attempts>maximum)return true;
+    }
+    return false;
+  };
+  const issueEmail=async(account,purpose)=>{
+    const value=randomBytes(32).toString('hex'),hash=digest(value),now=Date.now();
+    await db.batch([{sql:'DELETE FROM account_tokens WHERE user=? AND purpose=?',args:[account.id,purpose]},{sql:'INSERT INTO account_tokens(token_hash,user,purpose,email,expires,created_at) VALUES(?,?,?,?,?,?)',args:[hash,account.id,purpose,account.email,now+(purpose==='verify'?86400000:1800000),now]}]);
+    try{await mailer.send({to:account.email,purpose,token:value});}
+    catch{await db.run('DELETE FROM account_tokens WHERE token_hash=?',hash);throw Error('Email delivery is unavailable. Try again later.');}
+  };
   const writeAttempts=async(user,records)=>{
     const cleaned=records.map(cleanAttempt);
     if(cleaned.some(row=>!row))throw Object.assign(Error('Invalid progress'),{status:400});
@@ -66,9 +82,57 @@ export function createApi({db,secure=false,origin=null,questionSubjects=new Map(
       const session=token&&await db.get('SELECT * FROM sessions WHERE token=? AND expires>?',digest(token),now);
       const user=session&&await db.get('SELECT * FROM users WHERE id=?',session.user);
       if(session)await db.run('UPDATE sessions SET seen=? WHERE token=?',now,session.token);
+      if(url.pathname==='/api/auth-options')return send(200,{emailConfigured:Boolean(mailer)});
+      if(url.pathname==='/api/operator/provision-owner'){
+        if(request.method!=='POST'||!ownerBootstrap||! /^[a-f0-9]{64}$/.test(ownerBootstrap.digest||'')||! /^[a-f0-9]{32}$/.test(ownerBootstrap.userId||'')||!Number.isSafeInteger(ownerBootstrap.expires)||ownerBootstrap.expires<now)return send(404,{error:'Not found'});
+        const supplied=String(body.key||'');
+        if(supplied.length!==64||!timingSafeEqual(Buffer.from(digest(supplied),'hex'),Buffer.from(ownerBootstrap.digest,'hex')))return send(403,{error:'Operator authorization required'});
+        const target=await db.get('SELECT id FROM users WHERE id=?',ownerBootstrap.userId);
+        if(!target)return send(409,{error:'The configured account does not exist'});
+        // Explicit operator-selected ID, never OWNER_EMAIL or a public email claim.
+        await db.run('INSERT OR IGNORE INTO owners(user) SELECT ? WHERE NOT EXISTS(SELECT 1 FROM owners)',target.id);
+        if(!await isOwner(target))return send(409,{error:'An owner is already provisioned'});
+        return send(200,{ok:true});
+      }
+      if(url.pathname==='/api/request-password-reset'){
+        if(request.method!=='POST')return send(405,{error:'POST required'});
+        if(!mailer)return send(503,{error:'Email recovery is not configured yet. Your existing password still works.'});
+        const email=String(body.email||'').trim().toLowerCase();
+        if(email.length>254)return send(400,{error:'Email is too long'});
+        if(await limited(['recovery-ip:'+digest(context.ip||'unknown')],10)){headers.set('Retry-After','900');return send(429,{error:'Too many requests. Try again in 15 minutes.'});}
+        const over=await limited(['recovery-email:'+digest(email)],3);
+        const account=await db.get('SELECT * FROM users WHERE email=?',email);
+        if(account&&!over){
+          const delivery=issueEmail(account,'reset').catch(()=>console.error('Account email delivery failed'));
+          if(context.waitUntil)context.waitUntil(delivery);else await delivery;
+        }
+        return send(200,{message:'If an account matches and the request is within its email limit, a password reset link will be sent. Check your inbox and spam folder.'});
+      }
+      if(url.pathname==='/api/reset-password'){
+        if(request.method!=='POST')return send(405,{error:'POST required'});
+        if(await limited(['reset-ip:'+digest(context.ip||'unknown')],10)){headers.set('Retry-After','900');return send(429,{error:'Too many requests. Try again in 15 minutes.'});}
+        const value=String(body.token||''),password=String(body.password||'');
+        if(typeof body.password!=='string')return send(400,{error:'Password must be text'});
+        if(!/^[a-f0-9]{64}$/.test(value))return send(400,{error:'This reset link is invalid or expired. Request a new one.'});
+        if(password.length<12||password.length>128)return send(400,{error:'Use a password of 12–128 characters'});
+        const key=digest(value),row=await db.get("SELECT * FROM account_tokens WHERE token_hash=? AND purpose='reset' AND expires>?",key,now);
+        if(!row)return send(400,{error:'This reset link is invalid or expired. Request a new one.'});
+        const salt=randomBytes(16).toString('hex'),hash=await passwordHash(password,salt);
+        const valid="EXISTS(SELECT 1 FROM account_tokens WHERE token_hash=? AND purpose='reset' AND expires>? AND user=users.id AND email=users.email)",completedAt=Date.now();
+        const result=await db.batch([
+          {sql:`UPDATE users SET salt=?,hash=?,password_version='scrypt-v2',email_verified_at=? WHERE id=? AND ${valid}`,args:[salt,hash,completedAt,row.user,key,completedAt]},
+          {sql:"DELETE FROM sessions WHERE user=? AND EXISTS(SELECT 1 FROM account_tokens t JOIN users u ON u.id=t.user AND u.email=t.email WHERE t.token_hash=? AND t.purpose='reset' AND t.expires>?)",args:[row.user,key,completedAt]},
+          {sql:'DELETE FROM account_tokens WHERE user=? AND EXISTS(SELECT 1 FROM account_tokens WHERE token_hash=? AND expires>?)',args:[row.user,key,completedAt]}
+        ]);
+        if(!changed(result[0]))return send(400,{error:'This reset link is invalid or expired. Request a new one.'});
+        // Possession of the emailed reset link also proves control of that account email.
+        if(mailer){const notice=mailer.send({to:row.email,purpose:'changed'}).catch(()=>console.error('Account security notification failed'));if(context.waitUntil)context.waitUntil(notice);else await notice;}
+        return send(200,{ok:true,message:'Password updated. All previous sessions are signed out. Sign in with your new password.'});
+      }
       if(['/api/register','/api/login'].includes(url.pathname)){
         if(request.method!=='POST')return send(405,{error:'POST required'});
         const email=String(body.email||'').trim().toLowerCase(),password=String(body.password||'');
+        if(typeof body.email!=='string'||typeof body.password!=='string')return send(400,{error:'Email and password must be text'});
         if(email.length>254||password.length>128)return send(400,{error:'Email or password is too long'});
         // Do not trust forwarded IP headers in Node. The hosted adapter supplies the platform IP.
         const window=Math.floor(now/900000);
@@ -90,14 +154,22 @@ export function createApi({db,secure=false,origin=null,questionSubjects=new Map(
           if(!account||!timingSafeEqual(Buffer.from(hash,'hex'),Buffer.from(account.hash,'hex')))return send(401,{error:'Invalid email or password'});
           if(account.password_version!=='scrypt-v2'){
             const salt=randomBytes(16).toString('hex'),updated=await passwordHash(password,salt);
-            await db.run('UPDATE users SET salt=?,hash=?,password_version=? WHERE id=?',salt,updated,'scrypt-v2',account.id);
+            const upgraded=await db.run('UPDATE users SET salt=?,hash=?,password_version=? WHERE id=? AND hash=?',salt,updated,'scrypt-v2',account.id,account.hash);
+            if(!changed(upgraded))return send(401,{error:'Account credentials changed. Sign in again.'});
+            account.hash=updated;
           }
         }
         if(guestToken)guests.delete(digest(guestToken));
         const value=randomBytes(32).toString('hex');
-        await db.run('INSERT INTO sessions(token,user,expires,seen) VALUES(?,?,?,?)',digest(value),account.id,now+604800000,now);
+        const created=await db.run('INSERT INTO sessions(token,user,expires,seen) SELECT ?,id,?,? FROM users WHERE id=? AND hash=?',digest(value),now+604800000,now,account.id,account.hash);
+        if(!changed(created))return send(401,{error:'Account credentials changed. Sign in again.'});
         headers.append('Set-Cookie',cookie('session',value,604800));
-        return send(200,{username:account.username});
+        let emailDelivery;
+        if(url.pathname==='/api/register'){
+          emailDelivery=mailer?'sent':'unavailable';
+          if(mailer){try{await issueEmail(account,'verify');}catch{emailDelivery='failed';}}
+        }
+        return send(200,{username:account.username,...(emailDelivery?{emailDelivery}:{})});
       }
       if(url.pathname==='/api/me'){
         if(!user){
@@ -106,12 +178,33 @@ export function createApi({db,secure=false,origin=null,questionSubjects=new Map(
           if(guests.size<10000)guests.set(digest(value),now);
           headers.append('Set-Cookie',cookie('guest',value));return send(200,null);
         }
-        return send(200,{username:user.username,email:user.email,displayName:user.display_name||user.username,createdAt:user.created_at||null,emailVerified:false,progress:await recent(user),completed:JSON.parse(user.completed),owner:await isOwner(user),stats:await stats(user)});
+        return send(200,{username:user.username,email:user.email,displayName:user.display_name||user.username,createdAt:user.created_at||null,emailVerified:Boolean(user.email_verified_at),progress:await recent(user),completed:JSON.parse(user.completed),owner:await isOwner(user),stats:await stats(user)});
       }
       if(url.pathname==='/api/health'){
         await db.get('SELECT COUNT(*) n FROM users');return send(200,{ok:true,storage:'persistent-database'});
       }
       if(!user)return send(401,{error:'Sign in first'});
+      if(url.pathname==='/api/request-verification'){
+        if(request.method!=='POST')return send(405,{error:'POST required'});
+        if(user.email_verified_at)return send(200,{message:'Your email is already verified.'});
+        if(!mailer)return send(503,{error:'Email delivery is not configured yet.'});
+        if(await limited(['verify-user:'+user.id],3)){headers.set('Retry-After','900');return send(429,{error:'Too many requests. Try again in 15 minutes.'});}
+        try{await issueEmail(user,'verify');}catch{return send(503,{error:'Email could not be sent. Try again later.'});}
+        return send(200,{message:'Verification email sent. Check your inbox and spam folder. The new link replaces any earlier link.'});
+      }
+      if(url.pathname==='/api/verify-email'){
+        if(request.method!=='POST')return send(405,{error:'POST required'});
+        if(await limited(['verify-ip:'+digest(context.ip||'unknown')],30))return send(429,{error:'Too many attempts. Try again in 15 minutes.'});
+        const value=String(body.token||'');
+        if(!/^[a-f0-9]{64}$/.test(value))return send(400,{error:'This verification link is invalid or expired.'});
+        const key=digest(value);
+        const result=await db.batch([
+          {sql:"UPDATE users SET email_verified_at=? WHERE id=? AND EXISTS(SELECT 1 FROM account_tokens WHERE token_hash=? AND user=users.id AND email=users.email AND purpose='verify' AND expires>?)",args:[now,user.id,key,now]},
+          {sql:"DELETE FROM account_tokens WHERE token_hash=? AND user=? AND purpose='verify'",args:[key,user.id]}
+        ]);
+        if(!changed(result[0]))return send(400,{error:'This link is invalid, expired, or belongs to a different account. Sign in to the account that requested it.'});
+        return send(200,{ok:true,message:'Email verified.'});
+      }
       if(url.pathname==='/api/logout'&&request.method==='POST'){
         await db.run('DELETE FROM sessions WHERE token=?',session.token);headers.append('Set-Cookie',cookie('session','',0));return send(200,{ok:true});
       }

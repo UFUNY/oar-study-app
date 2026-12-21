@@ -2,7 +2,7 @@
 
 A free, independent study website for the Officer Aptitude Rating (OAR). It includes email/password accounts, durable study history, lessons, flashcards, subject charts, dark mode and a sectioned practice exam. The same account API runs locally on Node/SQLite or on a hosted Worker with a managed D1 database. No paid API, external font, analytics service or package download is required.
 
-**This is independent preparation, not an official Navy test or an audited production service.** The OAR itself must be administered through an authorized testing location. No official question bank, adaptive scoring model, pass prediction, or admissions guarantee is included. Email verification and password recovery are not available; see the security limitations before using an account.
+**This is independent preparation, not an official Navy test or an audited production service.** The OAR itself must be administered through an authorized testing location. No official question bank, adaptive scoring model, pass prediction, or admissions guarantee is included. Email verification and password recovery are implemented but require a configured sending provider. Live email delivery remains pending setup and an actual inbox test; see [EMAIL_SETUP.md](EMAIL_SETUP.md).
 
 ## Run locally
 
@@ -50,10 +50,10 @@ If Node is not on your own terminal's PATH, use the absolute path to an existing
 | Final practice | Three timed sections, locked submissions, deferred ordinary correctness, explicit assisted solutions, per-subject results and expandable worked review |
 | Progress | Saved recent answers, assisted counts, subject accuracy, weak-subject suggestion, lesson completion and recent worked explanations |
 | Recovery | Unfinished question sessions and scratchpad notes resume after reload in the same browser tab; wall-clock deadlines remain in force |
-| Accounts | Email/username/password registration, email/password login, server-side sessions, logout, SQLite persistence |
+| Accounts | Email/username/password registration, email/password login, server-side sessions, logout, persistent records, verification/resend and email password reset when a sender is configured |
 | Owner | Explicit operator-provisioned access to aggregate registration and activity counts |
 
-The public `/` page contains marketing information and sign-in/create-account actions. The study desk at `/app` requires an account. Registration asks for email, username and password; the profile page saves a display name and shows the unverified email status. Flashcard position is not persisted. Theme preference is device-local, follows system preference initially, and can be changed with the Light/Dark control.
+The public `/` page contains marketing information and sign-in/create-account actions. The study desk at `/app` requires an account. Registration asks for email, username and password; the profile page saves a display name and shows the actual email-verification status. Flashcard position is not persisted. Theme preference is device-local, follows system preference initially, and can be changed with the Light/Dark control.
 
 All saved answered items are archived on the server. The most recent **500** load into the study desk for quick missed/untried filters; History pages through older answers. Subject bars use lifetime server totals, with assisted answers excluded from unassisted accuracy. Correctness is client-submitted for learning, not trusted examination evidence. Unique event IDs prevent duplicate answers when retrying or saving from multiple tabs. Lesson lists still use the most recently saved list. Requests are serialized within a tab, failed saves show a retry banner, and sign-out waits for pending saves. The pending-answer/report outbox is tab-local: keep the tab open and retry if the server is unavailable.
 
@@ -113,6 +113,7 @@ Implemented protections:
 - Prepared SQLite statements, fixed static-file allowlist, CSP, `nosniff`, no-store responses, and origin/fetch-site checks on writes.
 - Local Host validation, bounded request body and progress size, registration validation, and a 12–128-character password policy.
 - Database-backed registration/login limits: **30 attempts per IP and 15 per email per 15 minutes**, including successful attempts. Limits survive process restarts and return HTTP 429 with `Retry-After: 900`. Node uses the remote socket IP; the Worker uses Cloudflare's platform-provided client IP. Untrusted forwarded headers are not used.
+- Single-use email tokens stored as digests, with 24-hour verification/30-minute recovery expiry, request limits, explicit verification confirmation and session revocation on reset. Recovery preserves study records and sends a password-change notification.
 - Owner authorization uses a separate `owners` table keyed by an operator-created random user ID; a matching email address gives no owner privilege.
 
 ### Provision the owner locally
@@ -156,12 +157,12 @@ These are **recent activity counts, not live connections, people, concurrent soc
 
 The account/history flows are tested, but this is a small independent application, not a security-audited service. In particular:
 
-1. **Email ownership is not verified.** Registration only validates syntax. Do not treat a public account's email as verified identity. SMTP delivery, verification links, password reset, password change, account deletion/export UI, MFA and session-management UI are absent. No mail-service credentials were created.
+1. **Email needs an approved sender.** Registration begins unverified. Verification and recovery are implemented and tested with synthetic inboxes, but real delivery requires a configured email provider and sender approval. The live UI accurately reports setup pending until configured. Account deletion/export UI, MFA and session-management UI remain absent. See [EMAIL_SETUP.md](EMAIL_SETUP.md) for the approved free Brevo path, quotas, sender-replacement limitations and secret setup.
 2. **Abuse protection has limits.** Database-backed IP and account limits survive restarts. Shared networks share an IP bucket. The local Node adapter behind a proxy sees the proxy address and intentionally ignores `X-Forwarded-For`; use the hosted platform adapter or a reviewed trusted-proxy configuration. Distributed attackers, account lockout abuse and capacity limits still require monitoring and an operational response. Expired buckets are periodically cleaned.
 3. **Capacity is not load-tested.** Password derivation is asynchronous and concurrency-bounded; SQLite operations in the local adapter are synchronous. Hosted D1 calls are asynchronous. Worker CPU/memory and database plan limits apply; do not infer unlimited capacity from passing functional tests.
 4. **Transport must be HTTPS publicly.** Production startup requires `NODE_ENV=production` and an `APP_ORIGIN` beginning with `https://`, sets Secure authentication cookies and HSTS, and rejects mismatched origins. This does not provision TLS. A trusted TLS reverse proxy must forward to the loopback backend and preserve the external Host header for write-origin checks. Validate your exact proxy setup before launch.
 5. **Storage needs protection.** The SQLite file is not application-encrypted. Use restricted OS permissions, suitable disk protection, a private persistent volume, tested backups/restores and a retention/deletion policy. Do not serve `.data` through a static host or commit it. Do not run multiple unsynchronized replicas against separate copies of the database.
-6. **Progress is a learning record, not trusted exam evidence.** It is client-submitted. Saved answers and finished reports are durable; unfinished drafts and failed-save outboxes remain tab-local. Lesson completion lists use last-write-wins saving. No recovery workflow exists if users lose passwords.
+6. **Progress is a learning record, not trusted exam evidence.** It is client-submitted. Saved answers and finished reports are durable; unfinished drafts and failed-save outboxes remain tab-local. Lesson completion lists use last-write-wins saving. Recovery depends on access to the registered email and a functioning provider; there is no manual identity-recovery process.
 7. **Operational readiness is incomplete.** Add lifecycle supervision, structured privacy-safe logs, alerting, accessibility review with assistive technology, legal/privacy notices appropriate to your audience, deployment tests and incident procedures. Content needs continued expert review and source rechecking.
 
 ## Backend and hosting requirements
@@ -172,7 +173,7 @@ For managed hosting, `node hosting/build.mjs` emits `dist/server/index.js` with 
 
 For a conventional Node deployment, use persistent private storage (`DATA_DIR`, default `.data`), TLS termination, process supervision and tested backups. `PORT` selects the port; `HOST` defaults to loopback. Production requires `NODE_ENV=production` and the exact external HTTPS `APP_ORIGIN`. Owner credentials are needed only during operator provisioning. Never copy the preview database into source or serve it as an asset. Hosting may have service limits/costs even though the app has no paywalls or paid runtime dependencies.
 
-**Hosted owner access is closed by default.** The local provisioner operates on local SQLite only. A hosted owner must be provisioned through an authenticated database/operator workflow by creating a fresh account with the same password-hash format and a corresponding `owners` row; do not promote by email or expose a public bootstrap endpoint. No hosted owner credentials have been invented. Until that operator step is completed, public accounts can study but cannot access the aggregate owner dashboard. Local owner authorization is covered by integration tests.
+**Hosted owner access is closed by default.** The local provisioner operates on local SQLite only. Hosted provisioning now supports an explicit operator-selected account ID and a short-lived, secret-authorized bootstrap endpoint. It is disabled without operator configuration, refuses a second different owner, and never grants access by matching email. Remove its temporary settings immediately after provisioning. The owner must first create their own account/password; no password is invented or requested in chat. See [EMAIL_SETUP.md](EMAIL_SETUP.md) for the exact procedure and current setup prerequisites. Both owner and ordinary-user authorization are tested.
 
 Live website: [OAR Study](https://oar-study-navy.handymulberry128.chatgpt.site). The managed deployment uses HTTPS and a persistent D1 database. It is separate from the loopback preview and its accounts/data.
 
@@ -187,6 +188,8 @@ node --test
 `accounts.test.mjs` launches a short-lived isolated server on loopback port 4174, creates a database in the OS temp directory, and removes that test directory afterward. It checks public modules/SVG serving, registration/login/logout, saved progress and lesson completion, hash/token storage, cross-origin rejection, owner provisioning/refusal to promote public users, dashboard authorization/counts, guest heartbeat de-duplication, invalid progress and authentication rate limiting. It does not create test users in the preview database.
 
 `content.test.mjs` checks all 3,492 unique IDs/prompts, distinct choices and valid keys, solution presence, counts, 224 generated numerical keys against independent mathematical evaluators, and reviewed authored answer-key fixtures. `expansion.test.mjs` independently checks the 2,520 additional numerical answers and their displayed rounding, all 600 reading variants, selected logical models, family/subject-balanced selection, stable old IDs, aligned lesson material, and deferred-versus-practice answer presentation. Repeating an editorial key is regression protection, not a proof of semantic correctness; reading explanations still require human judgment and ongoing review.
+
+`recovery.test.mjs` checks account-bound verification, token rotation/expiry/replay, one-time concurrent reset, old-login/legacy-upgrade races, session revocation, history preservation, provider errors, request limits, safe provider payloads and temporary exact-ID owner provisioning. `client.test.mjs` also exercises recovery screens, token-fragment removal and password confirmation. These synthetic tests do not prove inbox delivery.
 
 `node smoke.mjs` checks the running preview's public pages and modules without creating an account. Set `PREVIEW_URL` to override its default `http://127.0.0.1:4173`.
 

@@ -7,20 +7,23 @@ import {teaching} from './public/teaching.js';
 import {selectPracticeQuestions} from './public/bank.js';
 
 // Exercise the actual client controller with a minimal DOM boundary, not a browser substitute.
-async function desk(signedIn=true){
+async function desk(signedIn=true,options={}){
  const nodes=new Map(),listeners={},storage=new Map(),saved=new Map(),reports=new Map(),alerts=[];
- const profile={username:'client_fixture',displayName:'Fixture',email:'fixture@example.test',progress:[],completed:[],owner:false};
+ const profile={username:'client_fixture',displayName:'Fixture',email:'fixture@example.test',progress:[],completed:[],owner:false,emailVerified:Boolean(options.verified)};
  let offline=false,loggedIn=signedIn,largestBatch=0;
  function node(selector){if(!nodes.has(selector))nodes.set(selector,{innerHTML:'',textContent:'',hidden:false,dataset:{},value:'',elements:{username:{},password:{}},classList:{toggle(){}},focus(){},setAttribute(){},removeAttribute(){},showModal(){this.open=true;},close(){this.open=false;}});return nodes.get(selector);}
  const document={querySelector:node,querySelectorAll:selector=>selector==='#retry'?[node('#retry')]:[],addEventListener:(type,fn)=>listeners[type]=fn};
- const location={pathname:signedIn?'/app':'/'};
- const window={history:{replaceState(a,b,path){location.pathname=path;}}};
+ const location={pathname:signedIn?'/app':'/',hash:options.hash||''};
+ const window={history:{replaceState(a,b,path){location.pathname=path;location.hash='';}}};
  const sessionStorage={getItem:key=>storage.get(key)||null,setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)};
  async function fetch(path,init){
   if(offline)throw Error('Offline fixture');
   const body=init?.body?JSON.parse(init.body):null;
   let data={ok:true};
   if(path==='/api/me')data=loggedIn?{...profile,progress:[...saved.values()].slice(-500)}:null;
+  if(path==='/api/auth-options')data={emailConfigured:Boolean(options.email)};
+  if(path==='/api/request-password-reset')data={message:'Request accepted'};
+  if(path==='/api/reset-password'){loggedIn=false;data={message:'Password updated'};}
   if(path==='/api/progress'){
    largestBatch=Math.max(largestBatch,body.attempts.length);
    if(body.attempts.length>500)return {ok:false,json:async()=>({error:'Invalid progress'})};
@@ -33,8 +36,8 @@ async function desk(signedIn=true){
  }
  const source=(await readFile('public/app.js','utf8')).replace(/^import .*;\r?\n/gm,'');
  const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
- const controller=await new AsyncFunction('document','window','location','sessionStorage','fetch','setInterval','clearInterval','alert','questions','curriculum','teaching','selectPracticeQuestions','summarizePractice',source+'\nreturn {buildSession,answer,current,finish,save,signOut,openAuth,navigate,restoreOutbox,get state(){return {me,saveError,pendingAnswers,pendingReports,session,progress};}};')(document,window,location,sessionStorage,fetch,()=>1,()=>{},message=>alerts.push(message),questions,curriculum,teaching,selectPracticeQuestions,summarizePractice);
- return {controller,nodes,node,saved,reports,storage,alerts,location,setOffline:value=>offline=value,get largestBatch(){return largestBatch;}};
+ const controller=await new AsyncFunction('document','window','location','sessionStorage','fetch','setInterval','clearInterval','alert','questions','curriculum','teaching','selectPracticeQuestions','summarizePractice','FormData',source+'\nreturn {buildSession,answer,current,finish,save,signOut,openAuth,navigate,restoreOutbox,get state(){return {me,saveError,pendingAnswers,pendingReports,session,progress};}};')(document,window,location,sessionStorage,fetch,()=>1,()=>{},message=>alerts.push(message),questions,curriculum,teaching,selectPracticeQuestions,summarizePractice,class{constructor(form){return new Map(Object.entries(form.values));}});
+ return {controller,nodes,node,saved,reports,storage,alerts,location,listeners,setOffline:value=>offline=value,get largestBatch(){return largestBatch;}};
 }
 test('marketing and account modes hide the desk and require username only during registration',async()=>{
  const d=await desk(false);assert.match(d.node('#content').innerHTML,/Create free account/);assert.equal(d.node('#app-nav').hidden,true);
@@ -56,4 +59,13 @@ test('a recovered large offline outbox is saved in bounded batches without losin
  const d=await desk();const rows=Array.from({length:620},(_,i)=>({eventId:crypto.randomUUID(),id:'q0',correct:false,at:Date.now()+i}));
  d.storage.set('oar-outbox-client_fixture',JSON.stringify({attempts:rows,reports:[],completed:[]}));d.controller.restoreOutbox();await d.controller.save();
  assert.equal(d.saved.size,620);assert.equal(d.largestBatch,250);assert.equal(d.controller.state.pendingAnswers.length,0);assert.equal(d.storage.has('oar-outbox-client_fixture'),false);
+});
+test('recovery screens report unavailable email honestly, scrub link fragments and validate password confirmation',async()=>{
+ const unavailable=await desk(false);unavailable.controller.openAuth('recover');assert.match(unavailable.node('#content').innerHTML,/awaiting email-provider setup/);
+ const d=await desk(false,{email:true,hash:'#reset='+'a'.repeat(64)});assert.equal(d.location.hash,'');assert.equal(d.location.pathname,'/account');assert.match(d.node('#content').innerHTML,/Choose a new password/);
+ const form={id:'reset-form',values:{password:'synthetic-pass-123',confirmation:'does-not-match'},querySelector:()=>({disabled:false})};
+ await d.listeners.submit({target:form,preventDefault(){}});assert.match(d.node('#reset-status').textContent,/do not match/);
+ form.values.confirmation=form.values.password;await d.listeners.submit({target:form,preventDefault(){}});assert.match(d.node('#content').innerHTML,/Password updated/);assert.match(d.node('#content').innerHTML,/Sign in/);
+ const verify=await desk(false,{email:true,hash:'#verify='+'b'.repeat(64)});assert.match(verify.node('#content').innerHTML,/Sign in to verify/);
+ const malformed=await desk(false,{hash:'#reset=bad'});assert.match(malformed.node('#content').innerHTML,/link is incomplete/);
 });

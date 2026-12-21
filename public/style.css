@@ -1456,3 +1456,10 @@ html[data-theme="dark"] { color-scheme:dark; --paper:#091827; --ink:#e7eef8; --m
 }
 @media(max-width:380px) { .header-actions { width:100%; justify-content:space-between; } }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { animation:none!important;transition:none!important;scroll-behavior:auto!important; } }
+[data-view="account"]{max-width:48rem}
+.account-panel{max-width:36rem;padding:2rem;border:1px solid var(--line);border-radius:.5rem;background:var(--surface,#fff);margin-top:2rem}
+.account-panel label{display:block;margin-bottom:1.25rem}
+.account-panel input{display:block;width:100%;margin-top:.5rem}
+.account-panel #account-back{margin-top:1.5rem}
+[data-theme="dark"] .account-panel{background:#1b2b43;border-color:#53647c}
+@media(max-width:480px){.account-panel{padding:1.25rem}}

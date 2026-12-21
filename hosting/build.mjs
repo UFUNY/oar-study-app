@@ -2,7 +2,7 @@ import {readFile,mkdir,writeFile,cp} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {questions} from '../public/questions.js';
 const root=resolve(new URL('..',import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,'$1'));
-const source=await readFile(new URL('../backend/api.mjs',import.meta.url),'utf8');
+const source=await readFile(new URL('../backend/mail.mjs',import.meta.url),'utf8')+'\n'+await readFile(new URL('../backend/api.mjs',import.meta.url),'utf8');
 const files=['index.html','app.js','style.css','theme.js','curriculum.js','questions.js','bank.js','extended.js','teaching.js','gears.svg'];
 const assets=Object.fromEntries(await Promise.all(files.map(async name=>['/'+name,await readFile(new URL('../public/'+name,import.meta.url),'utf8')])));
 const subjects=questions.map(question=>[question.id,question.s]);
@@ -16,12 +16,14 @@ export default {
    let api=apiCache.get(env.DB);
    if(!api){
     const db={get:async(sql,...args)=>env.DB.prepare(sql).bind(...args).first(),all:async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results,run:async(sql,...args)=>env.DB.prepare(sql).bind(...args).run(),batch:async queries=>env.DB.batch(queries.map(q=>env.DB.prepare(q.sql).bind(...q.args)))};
-    api=createApi({db,secure:true,origin:url.origin,questionSubjects,allowLocalHost:false});apiCache.set(env.DB,api);
+    const mailer=createMailer({provider:env.MAIL_PROVIDER,apiKey:env.MAIL_API_KEY,from:env.MAIL_FROM,appOrigin:env.APP_ORIGIN});
+    const ownerBootstrap=env.OWNER_PROVISION_DIGEST&&env.OWNER_ACCOUNT_ID?{digest:env.OWNER_PROVISION_DIGEST,userId:env.OWNER_ACCOUNT_ID,expires:Number(env.OWNER_PROVISION_EXPIRES)}:null;
+    api=createApi({db,secure:true,origin:url.origin,questionSubjects,allowLocalHost:false,mailer,ownerBootstrap});apiCache.set(env.DB,api);
    }
-   if(Math.random()<.01&&ctx?.waitUntil)ctx.waitUntil(env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE expires<?').bind(Date.now()),env.DB.prepare('DELETE FROM auth_limits WHERE expires<?').bind(Date.now())]));
-   return api(request,{ip:request.headers.get('CF-Connecting-IP')||'unknown'});
+   if(Math.random()<.01&&ctx?.waitUntil)ctx.waitUntil(env.DB.batch([env.DB.prepare('DELETE FROM sessions WHERE expires<?').bind(Date.now()),env.DB.prepare('DELETE FROM auth_limits WHERE expires<?').bind(Date.now()),env.DB.prepare('DELETE FROM account_tokens WHERE expires<?').bind(Date.now())]));
+   return api(request,{ip:request.headers.get('CF-Connecting-IP')||'unknown',waitUntil:promise=>ctx.waitUntil(promise)});
   }
-  const path=url.pathname==='/'||url.pathname==='/app'?'/index.html':url.pathname;
+  const path=['/','/app','/account'].includes(url.pathname)?'/index.html':url.pathname;
   if(!['GET','HEAD'].includes(request.method))return new Response('Method not allowed',{status:405});
   const body=assets[path];if(body===undefined)return new Response('Not found',{status:404});
   const ext=path.split('.').at(-1),types={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',svg:'image/svg+xml'};

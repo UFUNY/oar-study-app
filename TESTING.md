@@ -2,7 +2,15 @@
 
 Date: December 20, 2026. Existing Node 24.22.3; no dependencies or software installed. Preview remains loopback-only at http://127.0.0.1:4173/.
 
-## Latest account, hosting and theme checks — December 21, 2026
+## Email recovery and owner provisioning — December 21, 2026
+
+- **31 automated tests pass** after adding recovery coverage. Verification links are account-bound, rotated, expiring and single-use. Password reset is tested for replay/concurrent use, wrong-purpose/expired links, preservation of history/lessons, revocation of multiple sessions, and successful new-password sign-in. A pending old-password sign-in and a legacy-hash upgrade cannot override the reset or recreate an old session.
+- Request limits, absent email configuration and provider failures are tested. Provider adapters are tested against fake HTTP responses; no provider API key, real email or paid resource was used by the suite.
+- Client-controller tests cover unavailable-mail disclosure, fragment removal, malformed links, confirmation mismatch and reset success. Earlier desktop/mobile/browser study findings remain below.
+- The user approved free Brevo setup. Account creation/sender verification and a private API credential are still required; **real inbox delivery is not yet tested or enabled**. No owner account exists for the requested address yet, so **hosted owner membership has not been granted**. The endpoint is disabled by default and tested with a short-lived secret plus exact target ID; email matching alone never grants access.
+- Source changes preserve the existing database binding and append migration `0001_account_recovery`; old migration history is unchanged. No app-user data, sender credential, bootstrap key or reference PNG is included in source.
+
+## Previous account, hosting and theme checks — December 21, 2026
 
 - **24 automated tests passed**, including 532 archived answers across a server restart, duplicate/concurrent saves, paginated history, independent accounts, display-name updates, persisted completed reports with unanswered items, logout/relogin, HTTPS defaults, owner denial/provisioning and authentication rate limiting.
 - The actual client controller is tested with a minimal DOM boundary: marketing/account-mode switching, practice feedback, deferred exam feedback, full-report saving, offline-save error/retry visibility, refusal to discard unsaved work on sign-out, and a recovered 620-answer outbox split into safe batches. This is controller coverage, not browser automation or a layout test.

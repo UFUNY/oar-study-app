@@ -10,6 +10,12 @@ export async function openDatabase(directory='.data',questionSubjects=new Map())
   connection.exec(schema.replaceAll('--> statement-breakpoint',''));
   const fields=new Set(connection.prepare('PRAGMA table_info(users)').all().map(row=>row.name));
   for(const [name,type] of [['completed',"TEXT NOT NULL DEFAULT '[]'"],['password_version',"TEXT NOT NULL DEFAULT 'scrypt-v1'"],['display_name',"TEXT NOT NULL DEFAULT ''"],['created_at','INTEGER NOT NULL DEFAULT 0']])if(!fields.has(name))connection.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
+  // Apply the appended recovery migration once, including on existing preview databases.
+  if(!fields.has('email_verified_at')){
+    const recovery=await readFile(new URL('../drizzle/0001_account_recovery.sql',import.meta.url),'utf8');
+    connection.exec('BEGIN IMMEDIATE');
+    try{connection.exec(recovery.replaceAll('--> statement-breakpoint',''));connection.exec('COMMIT');}catch(error){connection.exec('ROLLBACK');throw error;}
+  }
   // Import previously saved local records without deleting or truncating the legacy column.
   const insert=connection.prepare('INSERT OR IGNORE INTO attempts(user,event_id,question_id,subject,correct,assisted,at,body) VALUES(?,?,?,?,?,?,?,?)');
   connection.exec('BEGIN IMMEDIATE');
