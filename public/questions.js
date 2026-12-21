@@ -1,5 +1,5 @@
 import {extended} from './extended.js';
-import {generated} from './bank.js';
+import {generated, expanded, supplemental} from './bank.js';
 import {extraQuestions} from './curriculum.js';
 export let questions=[];function add(s,q,options,a,e){questions.push({id:'q'+questions.length,s,q,options,a,e});}
 for(let n=2;n<=9;n++){add(0,`Solve the linear equation: ${n}x + ${n} = ${n*6}`,['4','5','6','7'],1,`Subtract ${n} from both sides, then divide by ${n}: x = 5.`);add(0,`A vehicle travels ${n*30} miles in 3 hours. Its average speed is:`,[`${n*10} mph`,`${n*30} mph`,`${n*90} mph`,`${n*5} mph`],0,`Convert the rate using speed = distance / time: ${n*30} miles / 3 hours = ${n*10} mph. Check: ${n*10} × 3 = ${n*30} miles.`);add(2,`An ideal lever balances a ${n*20} N load 1 m from its pivot. What effort is needed 4 m from the pivot?`,[`${n*20} N`,`${n*10} N`,`${n*5} N`,`${n*80} N`],2,`Balance torques: effort × 4 m = ${n*20} N × 1 m. Divide by 4 m: effort = ${n*5} N. The longer effort arm reduces the force by a factor of four.`);}
@@ -12,3 +12,7 @@ extraQuestions.forEach(q=>add(...q));
 questions.push(...generated);
 
 questions.push(...extended);
+
+questions.push(...expanded);
+
+questions.push(...supplemental);

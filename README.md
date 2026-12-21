@@ -43,10 +43,10 @@ If Node is not on your own terminal's PATH, use the absolute path to an existing
 | Area | Implemented behavior |
 | --- | --- |
 | Dashboard | OAR explanation, all three official subject areas, lesson-completion totals, recent answers and direct study links |
-| Study library | 20 lessons: 7 math, 5 reading/reasoning, 8 mechanical; each includes a teaching sequence, three worked examples, a common-mistake note, and subject practice |
+| Study library | 26 lessons: 11 math, 5 reading/reasoning, 10 mechanical; each includes a teaching sequence, three worked examples, a common-mistake note, and subject practice |
 | Practice | Subject and topic filters, 5/10/20/30-question sessions, untimed or study sprints, untried questions, missed/assisted review |
 | Solutions | A worked explanation for every item; an explicit stuck/solution button records an assisted answer, excluded from unassisted accuracy |
-| Flashcards | 20 subject-filterable recall cards with reveal/hide and next controls |
+| Flashcards | 26 subject-filterable recall cards with reveal/hide and next controls |
 | Final practice | Three timed sections, locked submissions, deferred ordinary correctness, explicit assisted solutions, per-subject results and expandable worked review |
 | Progress | Saved recent answers, assisted counts, subject accuracy, weak-subject suggestion, lesson completion and recent worked explanations |
 | Recovery | Unfinished question sessions and scratchpad notes resume after reload in the same browser tab; wall-clock deadlines remain in force |
@@ -61,26 +61,29 @@ The unfinished session draft is tab-local, scoped to the current username, and c
 
 ## Real content counts and limits
 
-There are **372 original practice questions**:
+There are **3,492 original practice questions**:
 
 | Domain | Questions |
 | --- | ---: |
-| Math skills | 157 |
-| Reading comprehension | 92 |
-| Mechanical comprehension | 123 |
-| **Total** | **372** |
+| Math skills | 1,573 |
+| Reading comprehension | 692 |
+| Mechanical comprehension | 1,227 |
+| **Total** | **3,492** |
 
-These are not 372 independently authored official-style exam items. The bank contains:
+These are not 3,492 independently authored official-style exam items. The bank contains:
 
 - 64 foundation questions, including repeated numerical patterns.
-- 224 generated numerical exercises across 28 reusable math/mechanics families.
+- 224 original numerical variants across 28 math/mechanics families.
+- 2,160 new numerical variants across 36 families, each with three problem forms (direct calculation, rearrangement or transfer).
+- 360 supplemental numerical variants across 15 families: inequalities, quadratics, factoring, circles, surface area, tables, polynomials, compound percentages, scaled units, momentum, friction, heat, inclined planes, switches and center of mass.
 - 64 short reading exercises across 8 repeated reasoning families and 8 contexts.
+- 600 paragraph-length reading variants across 12 repeated reasoning families, with changed contexts and facts. These are not 600 independently authored passage structures.
 - 16 questions on 8 individually authored paragraph-length passages.
 - 4 original mechanical schematics with descriptive SVG alternatives.
 
 Every prompt and ID is distinct. Numerical variants and reworded reading contexts intentionally repeat methods. Distractors and difficulty are not psychometrically calibrated. Topics follow the published Navy overview: arithmetic, algebra, geometry, probability/data; passage evidence and inference; forces, simple machines, gears, fluids/gases, electricity, weight distribution and engines. “Thinking” is taught through reading and reasoning strategies, **not described as a fourth OAR subtest**.
 
-The 20 lessons now have three worked examples each, step-by-step guidance and common mistakes. They remain an introductory curriculum, not an exhaustive textbook. Broader difficulty progression, more complex multi-step algebra, more original long passages, and a wider range of diagram-based mechanics would strengthen it. No test outcome or exact current item coverage is guaranteed.
+The 26 lessons have three worked examples each, step-by-step guidance and common mistakes. They remain an introductory curriculum, not an exhaustive textbook. Broader calibrated difficulty progression, more independently authored long passages, and a wider range of diagram-based mechanics would strengthen it. No test outcome or exact current item coverage is guaranteed.
 
 ### Practice exam format
 
@@ -95,7 +98,7 @@ Our full mock uses the historical fixed-form structure in the Marine Corps-hoste
 
 Instructions, section transitions and review make this approximately a 1–2 hour study sitting. Section-transition time is untimed. The Navy's current FAQ gives a general OAR administration window of roughly 1–2 hours and describes adaptive tests with variable item counts; **this historical fixed-form preset is not a claim about current APEX section lengths**. Other published prep sites use different clocks. Confirm actual administration details with your recruiter/test administrator.
 
-Answers lock when submitted. Ordinary submissions do not reveal correctness until final results. The explicit solution button is a learning accommodation and records assisted review; it is not a feature of the real exam. Finish-early and timed expiration mark remaining items unanswered in the session report. Results are raw correct counts and percentages, with no conversion to the official OAR score scale. The current app selects a fixed randomized bank, not an adaptive examination. Use paper/the provided scratchpad rather than a calculator.
+Answers lock when submitted. Ordinary submissions do not reveal correctness until final results. The explicit solution button is a learning accommodation and records assisted review; it is not a feature of the real exam. Finish-early and timed expiration mark remaining items unanswered in the session report. Results are raw correct counts and percentages, with no conversion to the official OAR score scale. The current app selects a fixed randomized bank, not an adaptive examination. Within sessions it rotates across subjects (for mixed practice) and question families to reduce repetitive runs of one template. “How the OAR works” explains APEX, locked answers, variable length, general duration and calculator rules with official links. Supporting algebra and physics coverage is not a guarantee that every listed topic appears on an actual administration. Use paper/the provided scratchpad rather than a calculator.
 
 ## Accounts and security
 
@@ -177,7 +180,7 @@ node --test
 
 `accounts.test.mjs` launches a short-lived isolated server on loopback port 4174, creates a database in the OS temp directory, and removes that test directory afterward. It checks public modules/SVG serving, registration/login/logout, saved progress and lesson completion, hash/token storage, cross-origin rejection, owner provisioning/refusal to promote public users, dashboard authorization/counts, guest heartbeat de-duplication, invalid progress and authentication rate limiting. It does not create test users in the preview database.
 
-`content.test.mjs` checks all 372 unique IDs/prompts, distinct choices and valid keys, solution presence, counts, 224 generated numerical keys against independent mathematical evaluators, and reviewed authored answer-key fixtures. Repeating an editorial key is regression protection, not a proof of semantic correctness; reading explanations still require human judgment and ongoing review.
+`content.test.mjs` checks all 3,492 unique IDs/prompts, distinct choices and valid keys, solution presence, counts, 224 generated numerical keys against independent mathematical evaluators, and reviewed authored answer-key fixtures. `expansion.test.mjs` independently checks the 2,520 additional numerical answers and their displayed rounding, all 600 reading variants, selected logical models, family/subject-balanced selection, stable old IDs, aligned lesson material, and deferred-versus-practice answer presentation. Repeating an editorial key is regression protection, not a proof of semantic correctness; reading explanations still require human judgment and ongoing review.
 
 `node smoke.mjs` checks the running preview's public pages and modules without creating an account. Set `PREVIEW_URL` to override its default `http://127.0.0.1:4173`.
 
@@ -185,7 +188,7 @@ Browser review in this development session verified fresh rendering, gear image,
 
 ## Sources and content maintenance
 
-Exam claims were researched on December 20, 2026, prioritizing these public authoritative sources:
+Exam claims were researched on December 20, 2026 and the Navy FAQ/topic overview rechecked on December 21, 2026, prioritizing these public authoritative sources:
 
 - [Navy Medicine — Operational Psychology / ASTB overview](https://www.med.navy.mil/Navy-Medicine-Operational-Training-Command/Naval-Aerospace-Medical-Institute/Department-53OP-Operational-Psychology/): identifies the OAR subtests and topic scope.
 - [Navy Medicine — ASTB FAQ](https://www.med.navy.mil/Navy-Medicine-Operational-Training-Command/Naval-Aerospace-Medical-Institute/ASTB-FAQ/): adaptive administration, calculator policy, general duration, recruiter/program guidance. It does not provide our app's calibrated scoring or a fixed current adaptive item count.
@@ -198,7 +201,7 @@ Recheck official sources before each public release; change the source date only
 
 ## Design and accessibility
 
-The site is branded OAR Study and leads with the Navy Officer Aptitude Rating, not a separate lifestyle or engineering brand. The homepage explains the OAR and presents math skills, reading comprehension and mechanical comprehension equally, with direct subject links. Warm-white surfaces, a dark navy/slate overview, editorial typography, clear navigation states, and restrained orange actions support the study content. The earlier decorative gear feature has been removed from the homepage. Gear ratios remain a topic inside mechanical comprehension; teaching diagrams remain within their relevant exercises. The original legacy SVG remains in source but is not used on the homepage. Reference PNGs are not runtime assets and are ignored by Git.
+The site is branded OAR Study and leads with the Navy Officer Aptitude Rating, not a separate lifestyle or engineering brand. The homepage explains the OAR and presents math skills, reading comprehension and mechanical comprehension equally, with direct subject links. Warm-white surfaces, a dark navy/slate overview, editorial typography, clear navigation states, and restrained orange actions support the study content. The earlier decorative gear feature has been removed from the homepage. Gear ratios remain a topic inside mechanical comprehension; teaching diagrams remain within their relevant exercises. The original legacy SVG remains in source but is not used on the homepage. The current palette uses Navy blue, yellow controls with dark text, pale blue surfaces, and gold progress accents. Wrong practice choices are red and correct options green with explicit labels. Worked solutions use blue; assisted reveals use yellow. Ordinary exam choices remain neutral until review. Representative foreground/background contrast ratios were calculated above 4.5:1; this is not a complete accessibility audit. Reference PNGs are not runtime assets and are ignored by Git.
 
 Public design references were [Taste Skill](https://github.com/Leonxlnx/taste-skill), [Emil Kowalski's UI guidance](https://github.com/emilkowalski/skills), [Apple](https://www.apple.com/) and [NVIDIA](https://www.nvidia.com/). Their guidance was read as inspiration; nothing was installed or executed, and their branding/assets/layouts were not copied. Dimensionality is lightweight static SVG rather than WebGL or animation, so there is no motion dependency or rendering library.
 
@@ -214,6 +217,6 @@ Real local milestones were committed as work progressed. There was no pre-existi
 - `public/curriculum.js`, `teaching.js`: lessons, worked examples and recall content.
 - `public/questions.js`, `bank.js`, `extended.js`: original question bank and accessible diagrams.
 - `public/style.css`, `index.html`, `gears.svg`: responsive visual system and original artwork.
-- `accounts.test.mjs`, `content.test.mjs`, `smoke.mjs`: automated checks.
+- `accounts.test.mjs`, `content.test.mjs`, `expansion.test.mjs`, `smoke.mjs`: automated checks.
 
 `.gitignore` excludes `.data/`, `.env`, SQLite files, logs and the supplied concept PNGs. Never force-add credentials, databases, session tokens or account exports. Preview data may include earlier synthetic local smoke-test accounts; it is ignored and not part of any commit. The current tests use disposable temporary databases instead.
