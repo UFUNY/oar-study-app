@@ -2,7 +2,19 @@
 
 Date: December 20, 2026. Existing Node 24.22.3; no dependencies or software installed. Preview remains loopback-only at http://127.0.0.1:4173/.
 
-## Automated checks
+## Latest account, hosting and theme checks — December 21, 2026
+
+- **24 automated tests passed**, including 532 archived answers across a server restart, duplicate/concurrent saves, paginated history, independent accounts, display-name updates, persisted completed reports with unanswered items, logout/relogin, HTTPS defaults, owner denial/provisioning and authentication rate limiting.
+- The actual client controller is tested with a minimal DOM boundary: marketing/account-mode switching, practice feedback, deferred exam feedback, full-report saving, offline-save error/retry visibility, refusal to discard unsaved work on sign-out, and a recovered 620-answer outbox split into safe batches. This is controller coverage, not browser automation or a layout test.
+- Built the dependency-free hosted Worker and tested it against a D1-compatible adapter using isolated SQLite. This exercises the same API through its hosted entry point, not just the Node server.
+- Actual managed deployment succeeded privately. HTTPS synthetic-account checks passed registration, Secure cookies, profile update, answer save, sign-out and fresh sign-in with restored history. The service was then made public under the user's authorization. No hosting/source credentials or test databases are committed. One synthetic hosted validation account remains in the managed database; it is not an owner.
+- Browser inspected the new marketing-only landing page in both dark and light mode, switched theme, and inspected the create-account dialog's labeled inputs and disclosure. Phone emulation at 320px and 390px showed stacked content without horizontal page overflow. The visible DevTools console contained zero messages at inspection. No user authentication dialog was automated. Earlier browser study/sign-in findings below describe the preceding UI; account/history backend changes have fresh automated and hosted HTTP coverage.
+- Lifetime dashboard subject bars distinguish missing data from 0%, exclude assisted answers and avoid unweighted averaging. Dark mode follows the system initially and stores an explicit preference only on that device.
+- Hosted owner bootstrap remains an operator step: the local SQLite provisioner is not a D1 administration tool. All public registrants remain non-owners. Email verification, password recovery, a load/security audit and tested backup/restore remain outstanding.
+
+The following sections retain the earlier milestone findings; their smaller counts and old 500-answer storage limit are historical and superseded above.
+
+## Earlier automated checks
 
 `node --test` passes six tests (the account test contains many assertions):
 

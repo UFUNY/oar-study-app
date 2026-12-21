@@ -1,8 +1,8 @@
 # OAR Study
 
-A free, independent study website for the Officer Aptitude Rating (OAR). It runs locally with a real Node HTTP server, SQLite accounts, saved practice results, lessons, flashcards, and a sectioned practice exam. No paid API, hosted identity provider, external font, analytics service, package download, or build step is required.
+A free, independent study website for the Officer Aptitude Rating (OAR). It includes email/password accounts, durable study history, lessons, flashcards, subject charts, dark mode and a sectioned practice exam. The same account API runs locally on Node/SQLite or on a hosted Worker with a managed D1 database. No paid API, external font, analytics service or package download is required.
 
-**This is a local working application, not a production-ready public service or an official Navy test.** The OAR itself must be administered through an authorized testing location. No official question bank, adaptive scoring model, pass prediction, or admissions guarantee is included.
+**This is independent preparation, not an official Navy test or an audited production service.** The OAR itself must be administered through an authorized testing location. No official question bank, adaptive scoring model, pass prediction, or admissions guarantee is included. Email verification and password recovery are not available; see the security limitations before using an account.
 
 ## Run locally
 
@@ -53,11 +53,11 @@ If Node is not on your own terminal's PATH, use the absolute path to an existing
 | Accounts | Email/username/password registration, email/password login, server-side sessions, logout, SQLite persistence |
 | Owner | Explicit operator-provisioned access to aggregate registration and activity counts |
 
-Guest results and lesson completion are kept in `sessionStorage` in the current tab. Signing into an account loads that account's record; **guest work is not merged into it**. Sign in before studying if you want a durable account record. Flashcard position is not persisted.
+The public `/` page contains marketing information and sign-in/create-account actions. The study desk at `/app` requires an account. Registration asks for email, username and password; the profile page saves a display name and shows the unverified email status. Flashcard position is not persisted. Theme preference is device-local, follows system preference initially, and can be changed with the Light/Dark control.
 
-The latest **500 answered items** are retained per account. Correctness is self-reported by the client for learning purposes, not a secure examination credential. Simultaneous tabs use last-write-wins saving. Requests are serialized within a tab; failed saves show a retry banner, and sign-out waits for pending saves. If the server remains unavailable, keep the tab open and retry before leaving.
+All saved answered items are archived on the server. The most recent **500** load into the study desk for quick missed/untried filters; History pages through older answers. Subject bars use lifetime server totals, with assisted answers excluded from unassisted accuracy. Correctness is client-submitted for learning, not trusted examination evidence. Unique event IDs prevent duplicate answers when retrying or saving from multiple tabs. Lesson lists still use the most recently saved list. Requests are serialized within a tab, failed saves show a retry banner, and sign-out waits for pending saves. The pending-answer/report outbox is tab-local: keep the tab open and retry if the server is unavailable.
 
-The unfinished session draft is tab-local, scoped to the current username, and cleared on sign-out/account change. It is not a cross-device exam resume system. Completed full-exam reviews and unanswered items remain in the current page's memory; answered items remain in account progress, but the complete finished exam report is not separately archived. Timed sections can expire while away; returning applies the wall-clock deadline. Browser storage restrictions can prevent local draft saving.
+The unfinished session draft is tab-local, scoped to the current username, and cleared on sign-out/account change. It is not a cross-device unfinished-exam resume system. Completed practice/exam reports, including unanswered items, are stored separately on the server and can be reviewed after signing in elsewhere. History currently lists the latest 100 reports; older reports remain stored but do not have a UI pagination control. Timed sections can expire while away; returning applies the wall-clock deadline. Browser storage restrictions can prevent local draft/outbox saving.
 
 ## Real content counts and limits
 
@@ -106,13 +106,13 @@ Data is stored in **`.data/app.sqlite`**, with SQLite WAL/SHM sidecars where app
 
 Implemented protections:
 
-- Per-account random 16-byte salts and Node's established `scrypt` password derivation (64-byte result, Node default work parameters). Plaintext passwords are not stored.
+- Per-account random 16-byte salts and established asynchronous `scrypt` password derivation (64-byte result, N=32768, r=8, p=3). At most two derivations run concurrently; overload returns 503. Legacy hashes are upgraded on successful login. Plaintext passwords are not stored.
 - Timing-safe comparison of derived password hashes; a dummy derivation is performed for unknown emails.
 - Random 32-byte session tokens; only SHA-256 digests are stored server-side. Seven-day absolute expiration, server-side logout revocation, and periodic expired-session cleanup.
 - `HttpOnly`, `SameSite=Strict` session cookies; production mode adds `Secure`. Local HTTP mode omits `Secure` so loopback development works.
 - Prepared SQLite statements, fixed static-file allowlist, CSP, `nosniff`, no-store responses, and origin/fetch-site checks on writes.
 - Local Host validation, bounded request body and progress size, registration validation, and a 12–128-character password policy.
-- Shared registration/login limit: **30 attempts per remote socket IP per 15 minutes**, including successful attempts; HTTP 429 includes `Retry-After: 900`. Expired rate buckets are cleaned periodically and the map is bounded.
+- Database-backed registration/login limits: **30 attempts per IP and 15 per email per 15 minutes**, including successful attempts. Limits survive process restarts and return HTTP 429 with `Retry-After: 900`. Node uses the remote socket IP; the Worker uses Cloudflare's platform-provided client IP. Untrusted forwarded headers are not used.
 - Owner authorization uses a separate `owners` table keyed by an operator-created random user ID; a matching email address gives no owner privilege.
 
 ### Provision the owner locally
@@ -146,29 +146,35 @@ If an email was publicly registered already, choose another operator-controlled 
 
 - **Registered accounts**: all rows in the persistent users table, not current visitors.
 - **Recent signed-in accounts**: distinct accounts whose unexpired sessions made a request in the last five minutes.
-- **Approximate recent guest sessions**: random browser-session cookie identifiers seen within five minutes, stored only as hashes in a bounded in-memory map. The guest cookie has no `Max-Age`/`Expires`; no IP analytics or persistent guest-activity table is created.
+- **Approximate recent guest sessions**: random browser-session cookie identifiers seen within five minutes, stored only as hashes in a bounded in-memory map per running process/isolate. The guest cookie has no `Max-Age`/`Expires`; no IP analytics or persistent guest-activity table is created.
 
-The open frontend calls `/api/me` initially and every **60 seconds**, for guests as well as signed-in users, keeping recent activity fresh. Login removes that guest identifier from the guest map. Guest records expire after five minutes of no requests and are cleared on server restart. Dashboard counts refresh on entry or through its Refresh button.
+The open frontend calls `/api/me` initially and every **60 seconds**, for guests as well as signed-in users, keeping recent activity fresh. Login removes that guest identifier from the guest map. Guest records expire after five minutes of no requests and are cleared on server restart. Dashboard counts refresh on entry or through its Refresh button. On distributed Worker hosting, guest counts are isolate-local and can undercount or vary by request; they are not a global visitor total. Registered/recent signed-in counts use the shared database.
 
 These are **recent activity counts, not live connections, people, concurrent sockets, or exact unique visitors**. Browser background throttling, cookie clearing, different browsers, shared accounts, bots, duplicated sessions, and restarts affect estimates. A browser may restore session cookies; an identifier can be reused, but its activity history is not stored beyond the short memory window. Signed-in activity times are part of the normal persistent session table.
 
 ### Production and email-verification limitations
 
-Do not deploy this preview publicly as-is. In particular:
+The account/history flows are tested, but this is a small independent application, not a security-audited service. In particular:
 
 1. **Email ownership is not verified.** Registration only validates syntax. Do not treat a public account's email as verified identity. SMTP delivery, verification links, password reset, password change, account deletion/export UI, MFA and session-management UI are absent. No mail-service credentials were created.
-2. **Abuse protection is basic and single-process.** The in-memory IP limit resets on restart. Shared networks share the limit; behind a proxy the socket IP will usually be the proxy, so users may all share one bucket. Distributed attackers and distributed hosting require more robust rate limiting, safe proxy trust configuration, monitoring, and account-level protections. `X-Forwarded-For` is intentionally not trusted here.
-3. **Password hashing and SQLite operations are synchronous.** They block the Node event loop. Use a reviewed asynchronous/worker strategy and capacity testing before public traffic, with an appropriate scrypt cost policy. No load/security audit has been performed.
+2. **Abuse protection has limits.** Database-backed IP and account limits survive restarts. Shared networks share an IP bucket. The local Node adapter behind a proxy sees the proxy address and intentionally ignores `X-Forwarded-For`; use the hosted platform adapter or a reviewed trusted-proxy configuration. Distributed attackers, account lockout abuse and capacity limits still require monitoring and an operational response. Expired buckets are periodically cleaned.
+3. **Capacity is not load-tested.** Password derivation is asynchronous and concurrency-bounded; SQLite operations in the local adapter are synchronous. Hosted D1 calls are asynchronous. Worker CPU/memory and database plan limits apply; do not infer unlimited capacity from passing functional tests.
 4. **Transport must be HTTPS publicly.** Production startup requires `NODE_ENV=production` and an `APP_ORIGIN` beginning with `https://`, sets Secure authentication cookies and HSTS, and rejects mismatched origins. This does not provision TLS. A trusted TLS reverse proxy must forward to the loopback backend and preserve the external Host header for write-origin checks. Validate your exact proxy setup before launch.
 5. **Storage needs protection.** The SQLite file is not application-encrypted. Use restricted OS permissions, suitable disk protection, a private persistent volume, tested backups/restores and a retention/deletion policy. Do not serve `.data` through a static host or commit it. Do not run multiple unsynchronized replicas against separate copies of the database.
-6. **Progress is a learning record, not trusted exam evidence.** It is client-submitted, limited to 500 answers, and last-write-wins between tabs. Finished full-exam reports and drafts are not durable cross-device records. No recovery workflow exists if users lose passwords.
+6. **Progress is a learning record, not trusted exam evidence.** It is client-submitted. Saved answers and finished reports are durable; unfinished drafts and failed-save outboxes remain tab-local. Lesson completion lists use last-write-wins saving. No recovery workflow exists if users lose passwords.
 7. **Operational readiness is incomplete.** Add lifecycle supervision, structured privacy-safe logs, alerting, accessibility review with assistive technology, legal/privacy notices appropriate to your audience, deployment tests and incident procedures. Content needs continued expert review and source rechecking.
 
 ## Backend and hosting requirements
 
-The user-count dashboard and accounts require the **Node backend plus persistent SQLite storage**. GitHub Pages/static-only hosting cannot provide them. The repository can be hosted on GitHub, but the full running site needs a server capable of Node 24+ and a durable writable data directory. No hosting account, domain, certificate, secret or external service has been created.
+Accounts and the user-count dashboard require a backend and persistent database. GitHub Pages alone cannot run them. This repository supports two adapters sharing `backend/api.mjs`: a Node 24 HTTP server with local SQLite, and a Cloudflare Worker with managed D1 storage. The approved Sites project is `oar-study-navy`; deployment status and actual hosted checks are recorded in TESTING.md. Its project ID is configuration, not a secret. Hosting source credentials are temporary and never saved in this repository.
 
-For a later deployment, choose and review a hosting environment first. Plan a single application instance, TLS termination, a protected durable `.data` directory, backups, process supervision, and production environment variables. `PORT` selects the loopback port; `APP_ORIGIN` specifies the exact external HTTPS origin; owner credentials are needed only during local provisioning, not normal startup. Hosting itself may have costs even though this application has no paywalls or paid runtime dependencies. This work does not publish anything.
+For managed hosting, `node hosting/build.mjs` emits `dist/server/index.js` with all public assets embedded. No dependency installation is needed. `.openai/hosting.json` binds D1 as `DB`. The versioned SQL in `drizzle/` must be applied by the managed deployment system before serving requests; the Worker does not create tables per request. Keep build output, archives and hosting checkout out of Git. Updates must preserve the same managed database binding. Test backup/restore and establish retention before depending on the service for irreplaceable records.
+
+For a conventional Node deployment, use persistent private storage (`DATA_DIR`, default `.data`), TLS termination, process supervision and tested backups. `PORT` selects the port; `HOST` defaults to loopback. Production requires `NODE_ENV=production` and the exact external HTTPS `APP_ORIGIN`. Owner credentials are needed only during operator provisioning. Never copy the preview database into source or serve it as an asset. Hosting may have service limits/costs even though the app has no paywalls or paid runtime dependencies.
+
+**Hosted owner access is closed by default.** The local provisioner operates on local SQLite only. A hosted owner must be provisioned through an authenticated database/operator workflow by creating a fresh account with the same password-hash format and a corresponding `owners` row; do not promote by email or expose a public bootstrap endpoint. No hosted owner credentials have been invented. Until that operator step is completed, public accounts can study but cannot access the aggregate owner dashboard. Local owner authorization is covered by integration tests.
+
+Live website: [OAR Study](https://oar-study-navy.handymulberry128.chatgpt.site). The managed deployment uses HTTPS and a persistent D1 database. It is separate from the loopback preview and its accounts/data.
 
 ## Tests and verification
 
@@ -201,7 +207,7 @@ Recheck official sources before each public release; change the source date only
 
 ## Design and accessibility
 
-The site is branded OAR Study and leads with the Navy Officer Aptitude Rating, not a separate lifestyle or engineering brand. The homepage explains the OAR and presents math skills, reading comprehension and mechanical comprehension equally, with direct subject links. Warm-white surfaces, a dark navy/slate overview, editorial typography, clear navigation states, and restrained orange actions support the study content. The earlier decorative gear feature has been removed from the homepage. Gear ratios remain a topic inside mechanical comprehension; teaching diagrams remain within their relevant exercises. The original legacy SVG remains in source but is not used on the homepage. The current palette uses Navy blue, yellow controls with dark text, pale blue surfaces, and gold progress accents. Wrong practice choices are red and correct options green with explicit labels. Worked solutions use blue; assisted reveals use yellow. Ordinary exam choices remain neutral until review. Representative foreground/background contrast ratios were calculated above 4.5:1; this is not a complete accessibility audit. Reference PNGs are not runtime assets and are ignored by Git.
+The site is branded OAR Study and leads with the Navy Officer Aptitude Rating, not a separate lifestyle or engineering brand. The homepage explains the OAR and presents math skills, reading comprehension and mechanical comprehension equally, with sign-in/create-account actions. Inside the signed-in desk, direct subject links, editorial typography and clear navigation states support study. The earlier decorative gear feature has been removed from the homepage. Gear ratios remain a topic inside mechanical comprehension; teaching diagrams remain within their relevant exercises. The original legacy SVG remains in source but is not used on the homepage. The current palette uses Navy blue, yellow controls with dark text, pale blue surfaces, and gold progress accents. Wrong practice choices are red and correct options green with explicit labels. Worked solutions use blue; assisted reveals use yellow. Ordinary exam choices remain neutral until review. Representative foreground/background contrast ratios were calculated above 4.5:1; this is not a complete accessibility audit. Reference PNGs are not runtime assets and are ignored by Git.
 
 Public design references were [Taste Skill](https://github.com/Leonxlnx/taste-skill), [Emil Kowalski's UI guidance](https://github.com/emilkowalski/skills), [Apple](https://www.apple.com/) and [NVIDIA](https://www.nvidia.com/). Their guidance was read as inspiration; nothing was installed or executed, and their branding/assets/layouts were not copied. Dimensionality is lightweight static SVG rather than WebGL or animation, so there is no motion dependency or rendering library.
 
@@ -209,14 +215,15 @@ The UI uses native controls, visible focus rings, skip navigation, labeled input
 
 ## Local Git history and project layout
 
-Real local milestones were committed as work progressed. There was no pre-existing commit history at the start; no historical versions were fabricated. Use `git log --oneline` and `git show <commit>` to inspect versions. No push has been performed. Publication is outside the scope of these local commits.
+Real milestones were committed as work progressed; no historical versions were fabricated. Use `git log --oneline` and `git show <commit>` to inspect versions. GitHub source publication and the running backend are separate: making the repository public does not deploy accounts or a database.
 
-- `server.mjs`: HTTP API, SQLite schema, authentication, activity metrics and static routes.
+- `server.mjs`: Node HTTP/static adapter; `backend/api.mjs`: shared accounts/history/activity API; `backend/node-db.mjs`: local SQLite migration/adapter.
+- `hosting/build.mjs`, `.openai/hosting.json`, `drizzle/`: hosted Worker build, managed binding and versioned database schema.
 - `provision-owner.mjs`: operator-only local owner bootstrap.
 - `public/app.js`: study/account/exam UI and session state.
 - `public/curriculum.js`, `teaching.js`: lessons, worked examples and recall content.
 - `public/questions.js`, `bank.js`, `extended.js`: original question bank and accessible diagrams.
-- `public/style.css`, `index.html`, `gears.svg`: responsive visual system and original artwork.
-- `accounts.test.mjs`, `content.test.mjs`, `expansion.test.mjs`, `smoke.mjs`: automated checks.
+- `public/style.css`, `theme.js`, `index.html`, `gears.svg`: responsive visual system, theme preference and original artwork.
+- `accounts.test.mjs`, `durability.test.mjs`, `analytics.test.mjs`, `content.test.mjs`, `expansion.test.mjs`, `smoke.mjs`: automated checks.
 
 `.gitignore` excludes `.data/`, `.env`, SQLite files, logs and the supplied concept PNGs. Never force-add credentials, databases, session tokens or account exports. Preview data may include earlier synthetic local smoke-test accounts; it is ignored and not part of any commit. The current tests use disposable temporary databases instead.
