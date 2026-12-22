@@ -84,9 +84,26 @@ export function createApi({db,secure=false,origin=null,questionSubjects=new Map(
       if(session)await db.run('UPDATE sessions SET seen=? WHERE token=?',now,session.token);
       if(url.pathname==='/api/auth-options')return send(200,{emailConfigured:Boolean(mailer)});
       if(url.pathname==='/api/operator/provision-owner'){
-        if(request.method!=='POST'||!ownerBootstrap||! /^[a-f0-9]{64}$/.test(ownerBootstrap.digest||'')||! /^[a-f0-9]{32}$/.test(ownerBootstrap.userId||'')||!Number.isSafeInteger(ownerBootstrap.expires)||ownerBootstrap.expires<now)return send(404,{error:'Not found'});
+        const byId=/^[a-f0-9]{32}$/.test(ownerBootstrap?.userId||''),byEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerBootstrap?.email||'');
+        if(request.method!=='POST'||!ownerBootstrap||! /^[a-f0-9]{64}$/.test(ownerBootstrap.digest||'')||byId===byEmail||!Number.isSafeInteger(ownerBootstrap.expires)||ownerBootstrap.expires<now)return send(404,{error:'Not found'});
         const supplied=String(body.key||'');
         if(supplied.length!==64||!timingSafeEqual(Buffer.from(digest(supplied),'hex'),Buffer.from(ownerBootstrap.digest,'hex')))return send(403,{error:'Operator authorization required'});
+        if(byEmail){
+          if(!mailer)return send(503,{error:'Email must be configured before inviting an owner'});
+          const email=ownerBootstrap.email.trim().toLowerCase(),username=String(body.username||'site_owner');
+          if(!/^[a-zA-Z0-9_]{3,24}$/.test(username)||email.length>254)return send(400,{error:'Invalid owner account details'});
+          if(await db.get('SELECT user FROM owners LIMIT 1'))return send(409,{error:'An owner is already provisioned'});
+          if(await db.get('SELECT id FROM users WHERE email=? OR username=?',email,username))return send(409,{error:'Account already exists. The operator must select its exact account ID; email alone cannot promote it.'});
+          const id=randomBytes(16).toString('hex'),salt=randomBytes(16).toString('hex'),hash=await passwordHash(randomBytes(32).toString('hex'),salt);
+          const result=await db.batch([
+            {sql:"INSERT INTO users(id,email,username,salt,hash,password_version,created_at,display_name) SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM owners)",args:[id,email,username,salt,hash,'scrypt-v2',now,username]},
+            {sql:'INSERT INTO owners(user) SELECT id FROM users WHERE id=? AND NOT EXISTS(SELECT 1 FROM owners)',args:[id]}
+          ]);
+          if(!changed(result[0]))return send(409,{error:'An owner is already provisioned'});
+          // The random initial password is discarded; only the email recipient can set a usable password.
+          try{await issueEmail({id,email},'reset');return send(200,{ok:true,invitation:'sent'});}
+          catch{return send(200,{ok:true,invitation:'failed',message:'Owner reserved. Request password recovery after email delivery is restored.'});}
+        }
         const target=await db.get('SELECT id FROM users WHERE id=?',ownerBootstrap.userId);
         if(!target)return send(409,{error:'The configured account does not exist'});
         // Explicit operator-selected ID, never OWNER_EMAIL or a public email claim.

@@ -2,6 +2,12 @@
 
 The website can keep its current `chatgpt.site` address. Website hosting and email delivery are separate services. The app and its database are live; email delivery requires a sender and an email API credential. No domain purchase is required to try the approved Brevo option.
 
+## Current live setup — December 22, 2026
+
+Brevo Free was approved and configured using a verified sender and a restricted transactional-email API key. The delivery-check email was accepted by Brevo and confirmed by the owner in their Inbox. The live `/api/auth-options` reports `emailConfigured: true`. The temporary local credential file was removed after transfer; only hosted secret settings hold the live configuration.
+
+The fresh `site_owner` account was operator-provisioned and sent a password-setup invitation. Its initial random password was discarded. Temporary provisioning secrets were removed and the site redeployed afterward; the provisioning endpoint returns 404 again. The recipient must finish password setup to sign in. A verified sender and one successful Inbox test do not guarantee every future email's delivery: quotas, provider/key expiry, sender reputation and spam filtering still apply. Brevo may deactivate keys after inactivity; keep its expiration/security notices and monitor recovery failures.
+
 ## Enable the approved free Brevo option
 
 1. Create your own [Brevo account](https://www.brevo.com/) on the Free plan. Complete its email/account verification and any sending-account approval. No paid plan or payment card is needed for its published Free plan; do not select a paid upgrade.
@@ -32,20 +38,22 @@ Brevo's published free quota is 300 email sends per day. Password-change notific
 
 ## Set up the owner
 
-First create your normal account on the **live website**, choosing your own password. Do not send anyone your password. Tell the operator your username and intended email so the exact immutable account ID can be checked. Public signup never creates an owner, even if the email matches the intended owner.
+The operator can either invite a fresh owner account by email, or select the exact ID of an existing account you created on the **live website**. You choose your own password; never send it to the operator. Public signup never creates an owner, even if the email matches the intended owner.
 
 For hosted provisioning, an authenticated operator temporarily configures:
 
-- `OWNER_ACCOUNT_ID`: the exact user ID selected after checking the account.
+- Either `OWNER_ACCOUNT_ID` (the exact existing user ID selected after checking the account), or `OWNER_PROVISION_EMAIL` (an operator-selected email for a fresh owner invitation). Never configure both. Email invitation refuses to promote an existing public account; it requires working email and creates a new operator-provisioned identity.
 - `OWNER_PROVISION_DIGEST`: SHA-256 digest of a fresh random 32-byte operator key, as a hosted secret. The raw key stays in operator memory and never in source or a URL.
 - `OWNER_PROVISION_EXPIRES`: an explicit short expiry as epoch milliseconds.
 
-After deploying that configuration, the operator posts the raw key over HTTPS to `/api/operator/provision-owner`. The endpoint is disabled (404) without valid unexpired configuration, grants only the configured ID, and refuses a second, different owner. Remove all three settings and redeploy immediately after success. Never configure them from a public signup form or promote an account merely by email. This endpoint is absent from the public UI and is not configured by default.
+The helper `provision-hosted-owner.mjs` generates a ten-minute operator key in memory and displays only its digest/expiry. Set `SITE_ORIGIN` to the exact HTTPS origin before launching it. Configure the temporary hosted settings, deploy, then type `provision` into that same helper process. It posts the raw key over HTTPS without putting it in source, a file, a URL or shell arguments. The endpoint is disabled (404) without valid unexpired configuration and refuses a second different owner. Remove **all temporary owner settings** and redeploy immediately after success.
+
+For a fresh invitation, the default username is `site_owner` (the operator can set `OWNER_USERNAME` for the helper). The initial random password is discarded and never displayed or emailed. The recipient gets a single-use password-setup link and chooses their own password; until then nobody is given a usable password. If the invitation cannot be sent, the owner account remains reserved and email recovery must be retried once delivery works. An existing public account is never silently promoted by email. Existing-account provisioning requires its explicit immutable ID instead.
 
 Sign out/in or reload after provisioning. The **Owner** tab displays registered accounts and recent signed-in activity from the shared database. Approximate guest activity is explicitly isolate-local on distributed hosting, not an exact global live-person count. The operator-only local SQLite provisioner remains available separately in `provision-owner.mjs`; it does not provision the hosted database.
 
 ## Verification and remaining work
 
-Automated tests use synthetic inbox captures and verify token expiry/replay, account binding, concurrent resets, session revocation, old-login races, saved-history preservation, request limits, mail-provider errors and owner access restrictions. They do not prove real inbox delivery. The site still needs its actual provider credential, sender approval and a real email-link test before email recovery can be considered enabled. MFA, account deletion/export UI, session-management UI, independent security/load reviews, and tested database backup/restore remain outside this change.
+Automated tests use synthetic inbox captures and verify token expiry/replay, account binding, concurrent resets, session revocation, old-login races, saved-history preservation, request limits, mail-provider errors and owner access restrictions. They do not prove real inbox delivery; the current live Inbox check above is recorded separately. A complete browser password-setup/sign-in confirmation from the invited owner is still needed at the time of this entry. MFA, account deletion/export UI, session-management UI, independent security/load reviews, and tested database backup/restore remain outside this change.
 
 References checked December 21, 2026: [Brevo free-plan limits](https://help.brevo.com/hc/en-us/articles/208580669-FAQs-What-are-the-limits-of-the-Free-plan), [sender compliance/replacement](https://help.brevo.com/hc/en-us/articles/14925263522578-Comply-with-Gmail-Yahoo-and-Microsoft-s-requirements-for-email-senders), [Brevo send API](https://developers.brevo.com/reference/send-transac-email), [Resend send API](https://resend.com/docs/api-reference/emails/send-email), and [OWASP recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).

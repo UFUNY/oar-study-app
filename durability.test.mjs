@@ -51,8 +51,8 @@ test('packaged hosted Worker serves assets and persists isolated profiles/histor
   try{
     const source=await readFile('dist/server/index.js','utf8');const {default:worker}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
     const d1={prepare(sql){return {sql,args:[],bind(...args){return {...this,args};},first(){return db.get(this.sql,...this.args);},async all(){return {results:await db.all(this.sql,...this.args)};},run(){return db.run(this.sql,...this.args);}};},batch(statements){return db.batch(statements.map(s=>({sql:s.sql,args:s.args})));}};
-    let cookie='';const waits=[];
-    const call=async(path,body)=>{const request=new Request('https://study.example.test'+path,{method:body?'POST':'GET',headers:{Cookie:cookie,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:body?JSON.stringify(body):undefined});const response=await worker.fetch(request,{DB:d1},{waitUntil:p=>waits.push(p)});const set=response.headers.get('set-cookie');if(set?.startsWith('session='))cookie=set.split(';')[0];return {response,data:response.headers.get('content-type')?.includes('application/json')?await response.json():await response.text()};};
+    let cookie='';const waits=[],env={DB:d1};
+    const call=async(path,body)=>{const request=new Request('https://study.example.test'+path,{method:body?'POST':'GET',headers:{Cookie:cookie,'Content-Type':'application/json','CF-Connecting-IP':'192.0.2.1'},body:body?JSON.stringify(body):undefined});const response=await worker.fetch(request,env,{waitUntil:p=>waits.push(p)});const set=response.headers.get('set-cookie');if(set?.startsWith('session='))cookie=set.split(';')[0];return {response,data:response.headers.get('content-type')?.includes('application/json')?await response.json():await response.text()};};
     assert.equal((await call('/')).response.status,200);assert.equal((await call('/theme.js')).response.status,200);
     const registered=await call('/api/register',{email:'worker@example.test',username:'worker_user',password});assert.equal(registered.response.status,200);assert.match(registered.response.headers.get('set-cookie'),/Secure/);
     const row={eventId:randomUUID(),id:'q0',correct:true,choice:1,at:Date.now()};assert.equal((await call('/api/progress',{attempts:[row],completed:[]})).response.status,200);
@@ -60,6 +60,15 @@ test('packaged hosted Worker serves assets and persists isolated profiles/histor
     assert.equal((await call('/api/login',{email:'worker@example.test',password})).response.status,200);
     const profile=(await call('/api/me')).data;assert.equal(profile.displayName,'Hosted Test');assert.equal(profile.stats.historyTotal,1);
     assert.equal((await call('/api/history')).data.items[0].eventId,row.eventId);
+    assert.equal((await call('/api/auth-options')).data.emailConfigured,false);
+    Object.assign(env,{MAIL_PROVIDER:'brevo',MAIL_API_KEY:'synthetic',MAIL_FROM:'sender@example.test',APP_ORIGIN:'https://study.example.test'});
+    assert.equal((await call('/api/auth-options')).data.emailConfigured,true);delete env.MAIL_API_KEY;
+    assert.equal((await call('/api/auth-options')).data.emailConfigured,false);
+    const account=await db.get('SELECT id FROM users WHERE username=?','worker_user');
+    Object.assign(env,{OWNER_ACCOUNT_ID:account.id,OWNER_PROVISION_DIGEST:'0'.repeat(64),OWNER_PROVISION_EXPIRES:String(Date.now()+600000)});
+    assert.equal((await call('/api/operator/provision-owner',{key:'invalid'})).response.status,403);
+    delete env.OWNER_ACCOUNT_ID;delete env.OWNER_PROVISION_DIGEST;delete env.OWNER_PROVISION_EXPIRES;
+    assert.equal((await call('/api/operator/provision-owner',{key:'invalid'})).response.status,404);
     await Promise.all(waits);
   }finally{db.connection.close();await rm(cwd,{recursive:true,force:true});}
 });

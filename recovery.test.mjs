@@ -100,3 +100,18 @@ test('email adapters pin HTTPS links and send only to the requested recipient wi
  }
  const broken=createMailer({provider:'brevo',apiKey:'fixture',from:'sender@example.test',appOrigin:'https://study.example.test',fetcher:async()=>({ok:false})});await assert.rejects(()=>broken.send({to:'x@example.test',purpose:'verify',token:'fixture'}),/Email delivery unavailable/);
 });
+test('operator can invite a fresh owner by email without knowing their password; public accounts cannot claim the invitation',async()=>{
+ const f=await fixture();try{
+  const key=randomBytes(32).toString('hex'),config={digest:digest(key),email:'invited@example.test',expires:Date.now()+600000};f.configure({ownerBootstrap:config});const operator=f.client();
+  assert.equal((await operator('operator/provision-owner',{key:'x'.repeat(64)})).status,403);
+  const result=await operator('operator/provision-owner',{key,username:'invited_owner'});assert.equal(result.status,200);assert.equal(result.data.invitation,'sent');
+  const token=f.messages.at(-1).token,owner=f.client();assert.equal((await owner('reset-password',{token,password:newPassword})).status,200);
+  assert.equal((await owner('login',{email:config.email,password:newPassword})).status,200);assert.equal((await owner('me')).data.owner,true);assert.equal((await owner('dashboard')).data.registered,1);
+  assert.equal((await operator('operator/provision-owner',{key,username:'another_owner'})).status,409);
+ }finally{await f.close();}
+ const f2=await fixture();try{
+  const user=f2.client(),key=randomBytes(32).toString('hex');await user('register',{email:'claimed@example.test',username:'public_claim',password});
+  f2.configure({ownerBootstrap:{digest:digest(key),email:'claimed@example.test',expires:Date.now()+600000}});
+  assert.equal((await user('operator/provision-owner',{key,username:'new_owner'})).status,409);assert.equal((await user('me')).data.owner,false);
+ }finally{await f2.close();}
+});
