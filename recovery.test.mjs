@@ -85,7 +85,7 @@ test('hosted owner provisioning needs an unexpired operator secret and exact acc
   f.configure({ownerBootstrap:config});assert.equal((await b('dashboard')).status,403);assert.equal((await a('dashboard')).status,403);
   assert.equal((await operator('operator/provision-owner',{key:'a'.repeat(64)})).status,403);assert.equal((await operator('operator/provision-owner',{key})).status,200);
   assert.equal((await a('me')).data.owner,true);assert.equal((await a('dashboard')).data.registered,2);assert.equal((await b('dashboard')).status,403);
-  f.configure({ownerBootstrap:{...config,userId:other.id}});assert.equal((await operator('operator/provision-owner',{key})).status,409);assert.equal((await b('me')).data.owner,false);
+  f.configure({ownerBootstrap:{...config,userId:other.id}});assert.equal((await operator('operator/provision-owner',{key})).status,404);assert.equal((await b('me')).data.owner,false);
   f.configure({ownerBootstrap:{...config,expires:0}});assert.equal((await operator('operator/provision-owner',{key})).status,404);
   f.configure({ownerBootstrap:null});assert.equal((await operator('operator/provision-owner',{key})).status,404);
  }finally{await f.close();}
@@ -107,7 +107,7 @@ test('operator can invite a fresh owner by email without knowing their password;
   const result=await operator('operator/provision-owner',{key,username:'invited_owner'});assert.equal(result.status,200);assert.equal(result.data.invitation,'sent');
   const token=f.messages.at(-1).token,owner=f.client();assert.equal((await owner('reset-password',{token,password:newPassword})).status,200);
   assert.equal((await owner('login',{email:config.email,password:newPassword})).status,200);assert.equal((await owner('me')).data.owner,true);assert.equal((await owner('dashboard')).data.registered,1);
-  assert.equal((await operator('operator/provision-owner',{key,username:'another_owner'})).status,409);
+  assert.equal((await operator('operator/provision-owner',{key,username:'another_owner'})).status,404);
  }finally{await f.close();}
  const f2=await fixture();try{
   const user=f2.client(),key=randomBytes(32).toString('hex');await user('register',{email:'claimed@example.test',username:'public_claim',password});

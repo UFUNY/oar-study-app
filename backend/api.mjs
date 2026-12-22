@@ -20,7 +20,7 @@ const cleanAttempt=(record)=>{
   if(typeof record.eventId==='string'&&/^[a-zA-Z0-9-]{16,100}$/.test(record.eventId))value.eventId=record.eventId;
   return value;
 };
-export function createApi({db,secure=false,origin=null,questionSubjects=new Map(),allowLocalHost=true,mailer=null,ownerBootstrap=null}){
+export function createApi({db,secure=false,origin=null,questionSubjects=new Map(),allowLocalHost=true,mailer=null,ownerBootstrap=null,buildId=null}){
   const guests=new Map();
   const cookie=(name,value,maxAge)=>`${name}=${value}; HttpOnly; SameSite=Strict; Path=/${maxAge===undefined?'':`; Max-Age=${maxAge}`}${secure?'; Secure':''}`;
   const isOwner=async user=>Boolean(user&&await db.get('SELECT user FROM owners WHERE user=?',user.id));
@@ -84,6 +84,9 @@ export function createApi({db,secure=false,origin=null,questionSubjects=new Map(
       if(session)await db.run('UPDATE sessions SET seen=? WHERE token=?',now,session.token);
       if(url.pathname==='/api/auth-options')return send(200,{emailConfigured:Boolean(mailer)});
       if(url.pathname==='/api/operator/provision-owner'){
+        // Permanently close first-owner bootstrap after provisioning, even if the
+        // host briefly retains an old environment revision after secret removal.
+        if(await db.get('SELECT user FROM owners LIMIT 1'))return send(404,{error:'Not found'});
         const byId=/^[a-f0-9]{32}$/.test(ownerBootstrap?.userId||''),byEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerBootstrap?.email||'');
         if(request.method!=='POST'||!ownerBootstrap||! /^[a-f0-9]{64}$/.test(ownerBootstrap.digest||'')||byId===byEmail||!Number.isSafeInteger(ownerBootstrap.expires)||ownerBootstrap.expires<now)return send(404,{error:'Not found'});
         const supplied=String(body.key||'');
@@ -198,7 +201,7 @@ export function createApi({db,secure=false,origin=null,questionSubjects=new Map(
         return send(200,{username:user.username,email:user.email,displayName:user.display_name||user.username,createdAt:user.created_at||null,emailVerified:Boolean(user.email_verified_at),progress:await recent(user),completed:JSON.parse(user.completed),owner:await isOwner(user),stats:await stats(user)});
       }
       if(url.pathname==='/api/health'){
-        await db.get('SELECT COUNT(*) n FROM users');return send(200,{ok:true,storage:'persistent-database'});
+        await db.get('SELECT COUNT(*) n FROM users');return send(200,{ok:true,storage:'persistent-database',...(buildId?{build:buildId}:{})});
       }
       if(!user)return send(401,{error:'Sign in first'});
       if(url.pathname==='/api/request-verification'){
